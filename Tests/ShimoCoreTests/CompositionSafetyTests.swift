@@ -9,12 +9,16 @@ final class CompositionSafetyTests: XCTestCase {
         var marked = NSRange(location: NSNotFound, length: 0)
         var isCurrent = true
         var reportsEntireMark = false
+        var supportsRelativeMark = false
+        var hidesText = false
+        var replacementRanges: [NSRange] = []
         var written: [String] = []
         var readsUntilFocusChange: Int?
         var writesAfterFocusChange = 0
         var text = ""
 
         func substring(in range: NSRange) -> NSAttributedString? {
+            if hidesText { return nil }
             if let remaining = readsUntilFocusChange {
                 if remaining == 0 {
                     marked = NSRange(location: NSNotFound, length: 0)
@@ -27,12 +31,15 @@ final class CompositionSafetyTests: XCTestCase {
         }
 
         func mark(_ value: String, selected: NSRange, replacing: NSRange) {
+            replacementRanges.append(replacing)
             record(value)
-            marked = NSRange(location: 2, length: value.utf16.count)
-            selection = reportsEntireMark ? marked : NSRange(location: 2 + selected.location, length: selected.length)
+            let start = supportsRelativeMark ? 0 : 2
+            marked = NSRange(location: start, length: value.utf16.count)
+            selection = reportsEntireMark ? marked : NSRange(location: start + selected.location, length: selected.length)
         }
 
         func insert(_ value: Any, replacing: NSRange) {
+            replacementRanges.append(replacing)
             record((value as? NSAttributedString)?.string ?? value as? String ?? "")
             marked = NSRange(location: NSNotFound, length: 0)
             selection = NSRange(location: 2 + text.utf16.count, length: 0)
@@ -43,6 +50,60 @@ final class CompositionSafetyTests: XCTestCase {
             text = value
             written.append(value)
         }
+    }
+
+    @MainActor
+    func testCompositionRelativeClientNeverOverwritesTheStartOfTheDocument() async throws {
+        let editor = Editor()
+        editor.selection = NSRange(location: 0, length: 0)
+        editor.reportsEntireMark = true
+        editor.supportsRelativeMark = true
+        editor.hidesText = true
+        let session = DictationSession()
+        let id = try session.begin(target: editor, config: Preferences().snapshot { nil })
+        session.listening(id)
+        session.receive(.text("给他"), id: id)
+        session.receive(.text("GitHub"), id: id)
+        session.receive(.completed("GitHub Actions"), id: id)
+        XCTAssertEqual(editor.written, ["给他", "GitHub", "GitHub Actions"])
+        XCTAssertEqual(editor.replacementRanges, Array(repeating: NSRange(location: NSNotFound, length: 0), count: 3))
+    }
+
+    @MainActor
+    func testRelativeCompositionDoesNotClearADifferentFocusOrSelection() async throws {
+        for losesFocus in [true, false] {
+            let editor = Editor()
+            editor.selection = NSRange(location: 0, length: 0)
+            editor.reportsEntireMark = true
+            editor.supportsRelativeMark = true
+            editor.hidesText = true
+            let session = DictationSession()
+            let id = try session.begin(target: editor, config: Preferences().snapshot { nil })
+            session.listening(id)
+            session.receive(.text("语音"), id: id)
+            editor.hidesText = false
+            if losesFocus { editor.isCurrent = false }
+            else { editor.selection = NSRange(location: 1, length: 1) }
+            session.cancel()
+            XCTAssertEqual(editor.written, ["语音"])
+            XCTAssertEqual(session.phase, .idle)
+        }
+    }
+
+    @MainActor
+    func testLosingReadableDocumentTextStopsUpdatesEvenAtOffsetZero() async throws {
+        let editor = Editor()
+        editor.selection = NSRange(location: 0, length: 0)
+        editor.reportsEntireMark = true
+        editor.supportsRelativeMark = true
+        let session = DictationSession()
+        let id = try session.begin(target: editor, config: Preferences().snapshot { nil })
+        session.listening(id)
+        session.receive(.text("第一段"), id: id)
+        editor.hidesText = true
+        session.receive(.completed("禁止写入"), id: id)
+        XCTAssertEqual(editor.written, ["第一段"])
+        XCTAssertEqual(session.phase, .idle)
     }
 
     @MainActor

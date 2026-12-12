@@ -293,9 +293,13 @@ public struct CloudProtocol {
             let response = try JSONDecoder().decode(DoubaoMessage.self, from: payload)
             if let text = response.result?.text, !text.isEmpty {
                 doubaoText = text
-            } else if let utterances = response.result?.utterances {
-                let text = utterances.compactMap(\.text).joined()
-                if !text.isEmpty { doubaoText = text }
+            } else if let result = response.result {
+                let segments = result.utterances?.compactMap(\.text).joined()
+                if let segments, !segments.isEmpty {
+                    doubaoText = segments
+                } else if result.text != nil {
+                    doubaoText = ""
+                }
             }
         }
         if let order { lastSequence = order }

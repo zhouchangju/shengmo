@@ -23,6 +23,7 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var terminationPending = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        model.usageSettled = { [weak self] in self?.finishTerminationIfReady() }
         if let connection = Bundle.main.object(forInfoDictionaryKey: "InputMethodConnectionName") as? String {
             _ = VoiceInputController.self
             server = IMKServer(name: connection, bundleIdentifier: applicationID)
@@ -95,7 +96,7 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if handoff.terminate() { return .terminateNow }
+        if handoff.terminate(), !model.hasPendingUsage { return .terminateNow }
         terminationPending = true
         return .terminateLater
     }
@@ -225,7 +226,11 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
             model.shortcutStatus = "Esc 已被占用。请从声墨菜单取消听写。"
         }
         paintStatus(model.phase)
-        if terminationPending, !handoff.isBusy {
+        finishTerminationIfReady()
+    }
+
+    private func finishTerminationIfReady() {
+        if terminationPending, !handoff.isBusy, !model.hasPendingUsage {
             terminationPending = false
             NSApp.reply(toApplicationShouldTerminate: true)
         }

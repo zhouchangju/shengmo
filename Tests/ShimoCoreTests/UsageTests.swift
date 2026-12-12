@@ -21,10 +21,17 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(ledger.summary(for: .apple, in: .today, at: nextDay, timeZone: shanghai).attempts, 0)
         XCTAssertEqual(ledger.summary(for: .apple, in: .month, at: nextDay, timeZone: shanghai).attempts, 1)
         XCTAssertEqual(ledger.latest?.finishedAt, nextDay)
+    }
 
-        // A previous cloud send can settle after a newer dictation has ended.
-        ledger.record(sample(.doubao, at: february), timeZone: shanghai)
-        XCTAssertEqual(ledger.latest?.finishedAt, nextDay)
+    func testLateReceiptCountsWithoutReplacingTheLatestDictation() {
+        var ledger = UsageLedger()
+        let earlier = date("2026-02-01T16:00:00Z")
+        let later = earlier.addingTimeInterval(5)
+        ledger.record(sample(.fun, at: later), timeZone: shanghai)
+        ledger.record(sample(.doubao, at: earlier), timeZone: shanghai)
+        XCTAssertEqual(ledger.summary(for: .doubao, in: .today, at: later, timeZone: shanghai).attempts, 1)
+        XCTAssertEqual(ledger.latest?.provider, .fun)
+        XCTAssertEqual(ledger.latest?.finishedAt, later)
     }
 
     func testLegacyTotalsSurviveReloadWithoutDatedOrCloudUsageBackfill() throws {

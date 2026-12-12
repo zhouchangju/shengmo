@@ -5,6 +5,7 @@ public protocol TextTarget: AnyObject {
     var selection: NSRange { get }
     var marked: NSRange { get }
     var isCurrent: Bool { get }
+    var supportsRelativeMark: Bool { get }
     func substring(in range: NSRange) -> NSAttributedString?
     func mark(_ text: String, selected: NSRange, replacing: NSRange)
     func insert(_ text: Any, replacing: NSRange)
@@ -12,6 +13,8 @@ public protocol TextTarget: AnyObject {
 }
 
 extension TextTarget {
+    public var supportsRelativeMark: Bool { false }
+
     public func restore(_ text: NSAttributedString, replacing: NSRange, selection: NSRange) {
         insert(text, replacing: replacing)
     }
@@ -23,6 +26,8 @@ private final class Composition {
     let originalRange: NSRange
     let original: NSAttributedString
     var draft: String?
+    private enum MarkCoordinates { case document, composition }
+    private var coordinates: MarkCoordinates?
     private static let automatic = NSRange(location: NSNotFound, length: 0)
 
     init(_ target: TextTarget) throws {
@@ -53,7 +58,13 @@ private final class Composition {
     private var ownMark: NSRange? {
         guard let draft else { return nil }
         let expected = NSRange(location: originalRange.location, length: draft.utf16.count)
-        guard target.marked == expected, target.substring(in: expected)?.string == draft else { return nil }
+        guard target.marked == expected else { return nil }
+        if let actual = target.substring(in: expected) {
+            guard actual.string == draft else { return nil }
+        } else {
+            guard coordinates == .composition, target.selection == expected,
+                  target.marked == expected, target.isCurrent else { return nil }
+        }
         return expected
     }
 
@@ -64,7 +75,7 @@ private final class Composition {
             let selection = target.selection
             let caret = NSRange(location: NSMaxRange(ownMark), length: 0)
             guard selection == caret || selection == ownMark, target.isCurrent else { return nil }
-            return ownMark
+            return coordinates == .composition ? Self.automatic : ownMark
         }
         let marked = target.marked
         guard marked.location == NSNotFound || marked.length == 0,
@@ -86,6 +97,13 @@ private final class Composition {
         }
         draft = next
         target.mark(next, selected: NSRange(location: next.utf16.count, length: 0), replacing: range)
+        if coordinates == nil {
+            // Some Chromium clients expose only a zero-based composition range, not document offsets.
+            let local = NSRange(location: 0, length: next.utf16.count)
+            let relative = target.supportsRelativeMark && originalRange == NSRange(location: 0, length: 0)
+                && target.marked == local && target.selection == local && target.substring(in: local) == nil
+            coordinates = relative ? .composition : .document
+        }
         return valid
     }
 
@@ -97,10 +115,16 @@ private final class Composition {
     }
 
     func restore() {
+        defer { draft = nil }
         if let ownMark {
-            target.restore(original, replacing: ownMark, selection: originalRange)
+            if coordinates == .composition {
+                guard target.isCurrent, target.selection == ownMark,
+                      target.marked == ownMark, target.isCurrent else { return }
+                target.mark("", selected: NSRange(location: 0, length: 0), replacing: Self.automatic)
+            } else {
+                target.restore(original, replacing: ownMark, selection: originalRange)
+            }
         }
-        draft = nil
     }
 }
 

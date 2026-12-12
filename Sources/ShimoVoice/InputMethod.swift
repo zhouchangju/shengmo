@@ -19,6 +19,7 @@ final class IMKTarget: TextTarget {
 
     var selection: NSRange { client.selectedRange() }
     var marked: NSRange { client.markedRange() }
+    let supportsRelativeMark = true
     var isCurrent: Bool {
         guard let controller, let runtime = VoiceRuntime.current,
               runtime.activeController === controller, controller.target === self, InputSource.isSelected,

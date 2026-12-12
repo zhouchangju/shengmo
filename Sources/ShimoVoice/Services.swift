@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import LocalAuthentication
 import Security
 import ShimoCore
 import Speech
@@ -19,8 +20,20 @@ enum Secrets {
         return shared
     }
 
-    private static func readAccount(_ provider: Provider) throws -> String? {
+    static func accessStatus(_ provider: Provider) -> String {
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        do {
+            guard let key = try readAccount(account(provider), context: context) else { return "未保存" }
+            return key.isEmpty ? "内容为空" : "可读取"
+        } catch {
+            return "无法无交互读取，请在应用中检查授权"
+        }
+    }
+
+    private static func readAccount(_ provider: Provider, context: LAContext? = nil) throws -> String? {
         var attributes = query(provider)
+        if let context { attributes[kSecUseAuthenticationContext as String] = context }
         attributes[kSecReturnData as String] = true
         attributes[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
@@ -46,6 +59,9 @@ enum Secrets {
             status = SecItemAdd(attributes as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw VoiceError("钥匙串保存失败（\(status)）。") }
+        guard try readAccount(account(provider)) == value else {
+            throw VoiceError("未能确认钥匙串中的密钥。请先保留原密钥。")
+        }
     }
 
     static func remove(_ provider: Provider) throws {
@@ -78,6 +94,9 @@ final class VoiceAppModel: ObservableObject {
 
     let session = DictationSession()
     var didEnd: ((UUID) -> Void)?
+    var usageSettled: (() -> Void)?
+    private var pendingUsage = Set<UUID>()
+    var hasPendingUsage: Bool { !pendingUsage.isEmpty }
     private var job: Job?
 
     private struct Job {
@@ -220,7 +239,12 @@ final class VoiceAppModel: ObservableObject {
         }
         if let cloud = done.driver as? CloudDriver {
             let tokens = cloud.tokenUsage
-            Task { record(await cloud.settledPCMBytes(), tokens) }
+            pendingUsage.insert(id)
+            Task {
+                record(await cloud.settledPCMBytes(), tokens)
+                pendingUsage.remove(id)
+                if pendingUsage.isEmpty { usageSettled?() }
+            }
         } else {
             record(0, QwenTokenUsage())
         }

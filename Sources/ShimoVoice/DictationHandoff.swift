@@ -32,7 +32,8 @@ final class DictationHandoff {
     private var borrow: Borrow?
     private var deadline: Task<Void, Never>?
     private var mouseMonitor: Any?
-    private static let activationTimeout: UInt64 = 750_000_000
+    private static let activationTimeout: UInt64 = 1_500_000_000
+    private static let lateSelectionTimeout: UInt64 = 2_000_000_000
 
     init(model: VoiceAppModel, activityChanged: @escaping () -> Void) {
         self.model = model
@@ -77,7 +78,6 @@ final class DictationHandoff {
             activityChanged()
             model.status = "正在连接输入框…"
 
-            // Mouse monitoring is only active during the switch, before IMK owns a client.
             mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
                 [weak self] _ in
                 MainActor.assumeIsolated {
@@ -225,10 +225,9 @@ final class DictationHandoff {
             activityChanged()
             return
         }
-        // IMK may report deactivation before TIS reflects the new selection.
         DispatchQueue.main.async { [weak self] in self?.resolveReturn(id) }
         deadline = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: Self.activationTimeout)
+            try? await Task.sleep(nanoseconds: Self.lateSelectionTimeout)
             if !Task.isCancelled { self?.resolveReturn(id, expired: true) }
         }
     }

@@ -227,6 +227,17 @@ final class RecognitionTests: XCTestCase {
         XCTAssertEqual(try wire.receive(.binary(final)), [])
     }
 
+    func testExplicitEmptyFullTranscriptDiscardsTheDraft() throws {
+        var prefs = Preferences()
+        prefs.provider = .doubao
+        var wire = CloudProtocol(config: try prefs.snapshot { "fake-key" }, taskID: task)
+        XCTAssertEqual(try wire.receive(volc(sequence: 1, body: "{}")), [.ready])
+        let draft = volc(sequence: 2, body: #"{"result":{"text":"误听"}} "#)
+        XCTAssertEqual(try wire.receive(draft), [.recognition(.text("误听"))])
+        let final = volc(sequence: -3, body: #"{"result":{"text":"","utterances":[]}}"#)
+        XCTAssertEqual(try wire.receive(final), [.recognition(.completed(""))])
+    }
+
     func testDoubaoChecksPayloadLengthAndParsesErrorFrame() throws {
         var prefs = Preferences()
         prefs.provider = .doubao

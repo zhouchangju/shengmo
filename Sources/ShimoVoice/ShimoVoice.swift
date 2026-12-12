@@ -10,6 +10,8 @@ struct ShimoVoice {
             switch args.first {
             case "--self-test":
                 try SelfCheck.run()
+            case "--check-access":
+                SelfCheck.access()
             case "--assert-closed":
                 let bundle = Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL
                 let running = NSRunningApplication.runningApplications(withBundleIdentifier: applicationID)

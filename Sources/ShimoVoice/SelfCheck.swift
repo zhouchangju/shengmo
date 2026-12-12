@@ -1,8 +1,22 @@
 import AppKit
+import AVFoundation
 import ShimoCore
+import Speech
 
 @MainActor
 enum SelfCheck {
+    static func access() {
+        let preferences = VoiceAppModel().preferences
+        print(InputSource.status())
+        print("当前引擎 · \(preferences.provider.label)")
+        print("麦克风 · \(AVCaptureDevice.authorizationStatus(for: .audio) == .authorized ? "已允许" : "未授权")")
+        if preferences.provider == .apple {
+            print("语音识别 · \(SFSpeechRecognizer.authorizationStatus() == .authorized ? "已允许" : "未授权")")
+        }
+        print("百炼钥匙串 · \(Secrets.accessStatus(.qwen))")
+        print("豆包钥匙串 · \(Secrets.accessStatus(.doubao))")
+    }
+
     private final class CountingTextView: NSTextView {
         var commits = 0
 
