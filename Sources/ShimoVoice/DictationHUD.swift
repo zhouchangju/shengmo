@@ -13,30 +13,31 @@ struct DictationHUD: View {
         let palette = InkPalette(dark: scheme == .dark, increasedContrast: contrast == .increased)
         HStack(spacing: 11) {
             if model.phase == .listening {
-                InkWave(phase: model.phase, level: model.audioLevel, ink: palette.ink, compact: true)
-                    .frame(width: 40, height: 24)
+                InkWave(phase: model.phase, level: model.audioLevel, dark: palette.dark, compact: true)
+                    .frame(width: 44, height: 24)
             } else if reduceMotion {
                 Image(systemName: model.phase.symbol)
-                    .frame(width: 40)
+                    .frame(width: 44)
             } else {
-                ProgressView().controlSize(.small).frame(width: 40)
+                ProgressView().controlSize(.small).frame(width: 44)
             }
             Text(model.phase.caption)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .fixedSize()
             Spacer(minLength: 3)
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 Text(duration)
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
                     .foregroundStyle(palette.secondary)
                     .lineLimit(1)
-                    .fixedSize()
+                    .frame(width: 42, alignment: .trailing)
                     .accessibilityLabel("持续时间 \(duration)")
             }
         }
         .padding(.horizontal, 13)
         .frame(width: 182, height: 38)
-        .modifier(GlassSurface(tint: palette.ink.opacity(0.14)))
+        .foregroundStyle(palette.text)
+        .modifier(GlassSurface(palette: palette))
         .padding(6)
         .accessibilityElement(children: .combine)
     }

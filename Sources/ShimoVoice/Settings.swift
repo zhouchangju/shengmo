@@ -13,16 +13,16 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .recognition: "识别引擎"
         case .words: "个人词典"
         case .trial: "听写"
-        case .statistics: "用量"
+        case .statistics: "用量统计"
         }
     }
     var symbol: String {
         switch self {
         case .setup: "keyboard"
-        case .recognition: "waveform"
+        case .recognition: "slider.horizontal.3"
         case .words: "text.book.closed"
-        case .trial: "text.cursor"
-        case .statistics: "chart.bar.xaxis"
+        case .trial: "waveform"
+        case .statistics: "chart.bar"
         }
     }
 }
@@ -66,17 +66,14 @@ struct SettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-            Rectangle().fill(palette.edge).frame(width: 1)
             ZStack {
-                palette.paper
                 GeometryReader { viewport in
                     ScrollView {
                         TrialPage(model: model, runtime: runtime, palette: palette,
-                                  editorHeight: max(157, min(340, viewport.size.height - 357)), go: navigate)
-                            .frame(maxWidth: 790)
-                            .padding(.horizontal, 30)
-                            .padding(.top, 42)
-                            .padding(.bottom, 24)
+                                  viewportHeight: viewport.size.height, go: navigate)
+                            .frame(maxWidth: 900)
+                            .padding(.leading, 30)
+                            .padding(.trailing, 32)
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -87,10 +84,10 @@ struct SettingsView: View {
 
                 if page != .trial {
                     ScrollView {
-                        VStack(alignment: .leading, spacing: page == .setup || page == .words ? 17 : 24) {
+                        VStack(alignment: .leading, spacing: 18) {
                             Text(page.title)
-                                .font(.system(size: 32, weight: .semibold))
-                                .tracking(-0.7)
+                                .font(.system(size: 27, weight: .semibold))
+                                .tracking(-0.5)
                                 .accessibilityAddTraits(.isHeader)
                             switch page {
                             case .setup: setup
@@ -101,8 +98,9 @@ struct SettingsView: View {
                             }
                         }
                         .frame(maxWidth: 790, alignment: .leading)
-                        .padding(.horizontal, 30)
-                        .padding(.top, 47)
+                        .padding(.leading, 30)
+                        .padding(.trailing, 32)
+                        .padding(.top, 39)
                         .padding(.bottom, 28)
                         .frame(maxWidth: .infinity)
                     }
@@ -110,8 +108,9 @@ struct SettingsView: View {
                 }
             }
         }
+        .background(palette.windowFill)
         .ignoresSafeArea()
-        .frame(minWidth: 720, minHeight: 530)
+        .foregroundStyle(palette.text)
         .tint(palette.ink)
         .onChange(of: navigation.page) { navigationChanged($0) }
         .onChange(of: model.preferences.provider) { _ in clearKeyDraft() }
@@ -129,81 +128,80 @@ struct SettingsView: View {
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 11) {
-                InkMark().frame(width: 41, height: 41)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("声墨").font(.system(size: 21, weight: .semibold))
-                    Text("ShimoVoice").font(.system(size: 11, weight: .medium)).foregroundStyle(palette.secondary)
-                }
-                .accessibilityElement(children: .combine)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                InkMark().frame(width: 39, height: 39)
+                Text("声墨").font(.system(size: 22, weight: .semibold))
             }
-            .padding(.leading, 8)
-            .padding(.bottom, 24)
+            .padding(.leading, 10)
+            .padding(.bottom, 21)
 
             ForEach(SettingsPage.allCases) { item in
                 Button { navigate(item) } label: {
                     HStack(spacing: 11) {
                         Image(systemName: item.symbol)
-                            .font(.system(size: 13, weight: .semibold))
-                            .frame(width: 18)
-                        Text(item.title).font(.system(size: 13, weight: page == item ? .semibold : .medium))
+                            .font(.system(size: 15, weight: .medium))
+                            .frame(width: 19)
+                        Text(item.title).font(.system(size: 14, weight: page == item ? .semibold : .medium))
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 11)
-                    .frame(height: 37)
+                    .padding(.horizontal, 14)
+                    .frame(height: 40)
                     .contentShape(Capsule())
                     .background {
                         if page == item {
-                            Capsule().fill(.clear)
-                                .modifier(GlassSurface(tint: palette.ink.opacity(0.15)))
+                            Color.clear.modifier(GlassSurface(palette: palette, selected: true))
                         } else if hoveredPage == item {
-                            Capsule().fill(palette.ink.opacity(0.09))
+                            Capsule().fill(palette.selection.opacity(palette.dark ? 0.52 : 0.58))
                         }
                     }
-                    .foregroundStyle(page == item ? palette.ink : Color.primary)
+                    .foregroundStyle(page == item ? palette.ink : palette.text)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(page == item ? .isSelected : [])
                 .onHover { inside in hoveredPage = inside ? item : nil }
             }
             Spacer(minLength: 12)
-            Divider().padding(.bottom, 8)
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: model.phase == .listening ? "mic.fill" : "circle.fill")
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(palette.ink)
+            HStack(alignment: .top, spacing: 9) {
+                Circle().fill(model.phase == .idle ? palette.ready : palette.ink)
+                    .frame(width: 8, height: 8)
                     .padding(.top, 4)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(model.status).font(.system(size: 11, weight: .medium)).lineLimit(2)
-                    Text(model.preferences.provider.shortTitle).font(.system(size: 11))
-                        .foregroundStyle(palette.secondary).lineLimit(1)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(page == .trial ? model.phase.caption : model.status)
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(2)
+                        .help(model.status)
+                    Text(model.preferences.provider.shortTitle).font(.system(size: 12))
+                        .foregroundStyle(palette.text.opacity(0.85)).lineLimit(1)
                 }
             }
             .accessibilityElement(children: .combine)
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 14)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 51)
-        .padding(.bottom, 19)
-        .frame(width: 185)
+        .padding(.leading, 22)
+        .padding(.trailing, 12)
+        .padding(.top, 52)
+        .padding(.bottom, 20)
+        .frame(width: 200)
         .background {
             ZStack {
                 if reduceTransparency || contrast == .increased {
-                    palette.paper
+                    palette.sidebarFill
                 } else {
                     DesktopMaterial()
-                    palette.paper.opacity(colorScheme == .dark ? 0.45 : 0.27)
+                    palette.sidebarFill.opacity(palette.dark ? 0.78 : 0.72)
                 }
-                if contrast != .increased {
-                    RadialGradient(colors: [Color(red: 0.26, green: 0.69, blue: 0.56).opacity(0.22), .clear],
-                                   center: .topLeading, startRadius: 8, endRadius: 290)
-                    RadialGradient(colors: [Color(red: 0.20, green: 0.42, blue: 0.54).opacity(0.21), .clear],
-                                   center: .bottomTrailing, startRadius: 6, endRadius: 270)
-                }
+                RoundedRectangle(cornerRadius: 21)
+                    .strokeBorder(LinearGradient(colors: [.clear, .white.opacity(palette.dark ? 0.10 : 0.50), .clear],
+                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
             }
+            .clipShape(RoundedRectangle(cornerRadius: 21))
+            .padding(.top, 32)
+            .padding(.leading, 10)
             .allowsHitTesting(false)
         }
+        .padding(.bottom, 10)
     }
 
     private func navigate(_ destination: SettingsPage) {
@@ -347,19 +345,34 @@ struct SettingsView: View {
                     .foregroundStyle(palette.ink)
                     .frame(width: 24)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(option.shortTitle).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text(option.engineDetail).font(.system(size: 11)).foregroundStyle(palette.secondary).lineLimit(1)
+                    Text(option.shortTitle).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                    Text(option.engineDetail).font(.system(size: 12)).foregroundStyle(palette.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 2)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 13))
                     .foregroundStyle(selected ? palette.ink : palette.secondary)
             }
-            .padding(.horizontal, 11)
-            .frame(minHeight: 60)
-            .background(selected || hoveredEngine == option ? palette.ink.opacity(0.09) : palette.editor,
-                        in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? palette.ink : palette.edge))
+            .padding(.horizontal, 14)
+            .frame(minHeight: 66)
+            .background {
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(palette.editorFill)
+                    .overlay {
+                        if selected || hoveredEngine == option {
+                            RoundedRectangle(cornerRadius: 14)
+                                .fill(palette.ink.opacity(selected ? 0.11 : 0.06))
+                        }
+                    }
+                    .shadow(color: palette.shadow.opacity(selected ? 0.09 : 0.05), radius: 6, y: 3)
+            }
+            .overlay {
+                if selected || palette.increasedContrast {
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(palette.ink.opacity(palette.increasedContrast ? 0.8 : 0.34))
+                        .allowsHitTesting(false)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -371,8 +384,8 @@ struct SettingsView: View {
         let vocabulary = model.preferences.vocabulary
         return Group {
             section("常用词") {
-                caption("每行一个人名、术语或短语。项目词优先，每项最多 \(Vocabulary.maxWordLength) 个字符。")
-                editor($model.preferences.words, label: "常用词", height: 93)
+                caption("每行一个词，最多 \(Vocabulary.maxWordLength) 字。项目词优先。")
+                editor($model.preferences.words, label: "常用词", height: 125)
                 DisclosureGroup("查看生效词汇 · \(vocabulary.words.count) / \(Vocabulary.maxWords)", isExpanded: $showVocabulary) {
                     caption(vocabulary.words.isEmpty ? "暂未添加词汇" : vocabulary.words.joined(separator: "  ·  "))
                         .textSelection(.enabled).padding(.top, 8)
@@ -460,21 +473,21 @@ struct SettingsView: View {
                 .labelsHidden()
                 .frame(maxWidth: 260)
                 TimelineView(.everyMinute) { context in
-                    Grid(alignment: .leading, horizontalSpacing: 13, verticalSpacing: 10) {
+                    Grid(alignment: .leading, horizontalSpacing: 19, verticalSpacing: 14) {
                         GridRow {
                             Text("识别引擎").frame(maxWidth: .infinity, alignment: .leading)
                             Text("定稿 / 听写").gridColumnAlignment(.trailing)
                             Text("采集时长").gridColumnAlignment(.trailing)
                             Text("平均首字").gridColumnAlignment(.trailing)
                         }
-                        .font(.caption.weight(.medium))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(palette.secondary)
                         Divider()
                         ForEach(Provider.allCases) { engine in
                             let stats = model.usage.summary(for: engine, in: usagePeriod, at: context.date)
                             GridRow {
                                 Label(engine.shortTitle, systemImage: engine.symbol)
-                                    .font(.system(size: 12, weight: .medium))
+                                    .font(.system(size: 13, weight: .medium))
                                     .lineLimit(1)
                                 Text("\(stats.committed) / \(stats.attempts)")
                                 Text(seconds(stats.capturedSeconds))
@@ -483,9 +496,9 @@ struct SettingsView: View {
                             .font(.callout.monospacedDigit())
                         }
                     }
-                    .padding(13)
-                    .background(palette.editor, in: RoundedRectangle(cornerRadius: 11))
-                    .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(palette.edge))
+                    .padding(17)
+                    .background(palette.editorFill, in: RoundedRectangle(cornerRadius: 15))
+                    .shadow(color: palette.shadow.opacity(0.07), radius: 8, y: 4)
                 }
                 DisclosureGroup("查看发送时长、收尾延迟与费用") {
                     TimelineView(.everyMinute) { context in
@@ -582,10 +595,10 @@ struct SettingsView: View {
     private func editor(_ value: Binding<String>, label: String, height: CGFloat) -> some View {
         TextEditor(text: value).font(.body)
             .scrollContentBackground(.hidden)
-            .padding(5)
+            .padding(10)
             .frame(height: height)
-            .background(palette.editor, in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(palette.edge).allowsHitTesting(false))
+            .background(palette.editorFill, in: RoundedRectangle(cornerRadius: 14))
+            .shadow(color: palette.shadow.opacity(0.07), radius: 7, y: 3)
             .accessibilityLabel(label)
     }
 
@@ -620,7 +633,12 @@ struct SettingsView: View {
             Image(systemName: symbol).foregroundStyle(palette.ink).frame(width: 18)
             Text(title).font(.callout)
             Spacer()
-            Text(status).font(.caption).foregroundStyle(palette.secondary)
+            Text(status)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(enabled ? palette.ink : palette.secondary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(palette.control, in: Capsule())
             if enabled {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(palette.ink).accessibilityHidden(true)
             } else {

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import ShimoCore
 import SwiftUI
 
@@ -7,146 +8,199 @@ struct TrialPage: View {
     @ObservedObject var model: VoiceAppModel
     let runtime: VoiceRuntime
     let palette: InkPalette
-    let editorHeight: CGFloat
+    let viewportHeight: CGFloat
     let go: (SettingsPage) -> Void
-    @State private var hasDraft = false
+
+    @State private var characterCount = 0
     @State private var copied = false
 
+    private var compact: Bool { viewportHeight < 575 }
+    private var gap: CGFloat { compact ? 14 : 19 }
+    private var waveHeight: CGFloat { compact ? 91 : 106 }
+    private var hasResult: Bool { model.phase == .idle && model.status != "就绪" }
+    private var canEditDraft: Bool { characterCount > 0 && model.phase == .idle }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
+        VStack(alignment: .leading, spacing: gap) {
             header
             editor
-            HStack(spacing: 13) {
-                Button {
-                    copied = false
-                    if model.phase == .idle { runtime.trialToggle() }
-                    else { runtime.stop() }
-                } label: {
-                    Label(primaryTitle, systemImage: model.phase == .listening ? "stop.fill" : "mic.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                }
-                .buttonStyle(InkRecordButtonStyle())
-                .disabled(model.phase == .starting || model.phase == .finishing)
+            ZStack {
+                InkWave(phase: model.phase, level: model.audioLevel, dark: palette.dark)
+                    .frame(height: compact ? 99 : 112)
+                recordButton
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: waveHeight)
 
-                if model.phase != .idle {
-                    Button("取消") { runtime.cancelTrial() }.buttonStyle(.bordered)
+            if model.phase == .idle {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 20) { shortcutHints }
+                    VStack(spacing: 8) { shortcutHints }
                 }
-                Spacer(minLength: 4)
-                if model.phase == .idle {
-                    shortcutHint("按住", shortcut: model.preferences.hold)
-                    shortcutHint("连续", shortcut: model.preferences.toggle)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 24)
+            } else {
+                HStack(spacing: 12) {
+                    Text(model.phase.caption)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.ink)
+                        .accessibilityAddTraits(.updatesFrequently)
+                    Button("取消") { runtime.cancelTrial() }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(palette.secondary)
+                        .help("取消听写（Esc）")
                 }
-            }
-            if model.status != "就绪" && model.status != model.phase.caption && model.phase == .idle {
-                Label(model.status, systemImage: model.status == "已输入" ? "checkmark.circle" : "info.circle")
-                    .font(.callout).foregroundStyle(palette.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.updatesFrequently)
-            }
-            Divider()
-            HStack(spacing: 15) {
-                quickLink(model.preferences.provider.shortTitle, page: .recognition, icon: "waveform")
-                quickLink(model.preferences.selectedList.flatMap { $0.name.isEmpty ? nil : $0.name } ?? "个人词典",
-                          page: .words, icon: "text.book.closed")
-                Spacer(minLength: 0)
-                Button { go(.setup) } label: {
-                    Image(systemName: "keyboard")
-                        .frame(minWidth: 26, minHeight: 24)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(palette.secondary)
-                .help("快捷键与权限")
-                .accessibilityLabel("快捷键与权限")
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 24)
             }
         }
+        .padding(.top, 39)
+        .padding(.bottom, compact ? 22 : 28)
         .onChange(of: model.phase) { _ in copied = false }
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 18) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("听写")
-                    .font(.system(size: 36, weight: .semibold))
-                    .tracking(-1)
-                    .accessibilityAddTraits(.isHeader)
-                Label(model.phase == .idle ? "在这里试用声墨" : model.phase.caption, systemImage: model.phase.symbol)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(model.phase == .idle ? palette.secondary : palette.ink)
+        HStack(spacing: 18) {
+            Text("听写")
+                .font(.system(size: 27, weight: .semibold))
+                .tracking(-0.5)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Menu {
+                ForEach(Provider.allCases) { provider in
+                    Button {
+                        model.preferences.provider = provider
+                    } label: {
+                        Label(provider.shortTitle, systemImage: provider == model.preferences.provider ? "checkmark" : provider.symbol)
+                    }
+                    .accessibilityAddTraits(provider == model.preferences.provider ? .isSelected : [])
+                }
+                Divider()
+                Button("识别引擎设置…") { go(.recognition) }
+            } label: {
+                Label(model.preferences.provider.shortTitle, systemImage: "waveform")
             }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(palette.text)
             .fixedSize()
-            InkWave(phase: model.phase, level: model.audioLevel, ink: palette.ink)
-                .frame(height: 69)
+            .padding(.leading, 12)
+            .padding(.trailing, 28)
+            .frame(height: 32)
+            .modifier(GlassSurface(palette: palette))
+            .overlay(alignment: .trailing) {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .padding(.trailing, 12)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .accessibilityLabel("识别引擎")
+            .accessibilityValue(model.preferences.provider.shortTitle)
+        }
+        .frame(height: 34)
+    }
+
+    private var recordButton: some View {
+        Button {
+            copied = false
+            if model.phase == .idle { runtime.trialToggle() }
+            else { runtime.stop() }
+        } label: {
+            Image(systemName: recordSymbol)
+                .font(.system(size: model.phase == .idle ? 28 : 23, weight: .medium))
+                .accessibilityHidden(true)
+        }
+        .buttonStyle(InkRecordButtonStyle(palette: palette, phase: model.phase))
+        .disabled(model.phase == .starting || model.phase == .finishing)
+        .accessibilityLabel(recordTitle)
+        .help(recordTitle)
+    }
+
+    private var recordSymbol: String {
+        switch model.phase {
+        case .idle: "mic.fill"
+        case .listening: "stop.fill"
+        case .starting, .finishing: model.phase.symbol
         }
     }
 
-    private var primaryTitle: String {
+    private var recordTitle: String {
         switch model.phase {
         case .idle: "开始听写"
-        case .starting, .finishing: model.phase.caption + "…"
+        case .starting, .finishing: model.phase.caption
         case .listening: "结束并定稿"
         }
     }
 
     private var editor: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Label("试用输入框", systemImage: "text.alignleft")
-                    .font(.system(size: 12, weight: .semibold))
-                Spacer()
-                Button {
-                    guard let view = runtime.trialView, !view.hasMarkedText(), !view.string.isEmpty else { return }
-                    NSPasteboard.general.clearContents()
-                    copied = NSPasteboard.general.setString(view.string, forType: .string)
-                } label: {
-                    Label(copied ? "已复制" : "复制", systemImage: copied ? "checkmark" : "doc.on.doc")
-                }
-                .disabled(!hasDraft || model.phase != .idle)
-                .opacity(hasDraft && model.phase == .idle ? 1 : 0.56)
-                Button {
-                    guard let view = runtime.trialView else { return }
-                    copied = false
-                    view.clearDraft()
-                } label: {
-                    Label("清空", systemImage: "trash")
-                }
-                .disabled(!hasDraft || model.phase != .idle)
-                .opacity(hasDraft && model.phase == .idle ? 1 : 0.56)
+        let totalHeight = viewportHeight - 39 - (compact ? 22 : 28) - gap * 3 - 34 - waveHeight - 24
+        return VStack(spacing: 0) {
+            TrialEditor(runtime: runtime) { count in characterCount = count; copied = false }
+                .frame(height: max(118, totalHeight - (hasResult ? 81 : 57)))
+            if hasResult {
+                Label(model.status, systemImage: model.status == "已输入" ? "checkmark.circle" : "info.circle")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(model.status == "已输入" ? palette.ink : palette.notice)
+                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                    .padding(.horizontal, 23)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.updatesFrequently)
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(palette.secondary)
-            .font(.system(size: 11, weight: .medium))
-            .padding(.horizontal, 15)
-            .frame(height: 38)
-            Divider()
-            TrialEditor(runtime: runtime) { hasText in hasDraft = hasText; copied = false }
-                .frame(height: editorHeight)
+            editorToolbar
         }
-        .background(palette.editor, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(palette.edge).allowsHitTesting(false))
+        .background(palette.editorFill, in: RoundedRectangle(cornerRadius: 22))
+        .shadow(color: palette.shadow.opacity(0.085), radius: 15, x: 0, y: 7)
+    }
+
+    private var editorToolbar: some View {
+        HStack(spacing: 18) {
+            Text("\(characterCount) 字").monospacedDigit().fontWeight(.medium)
+            Spacer()
+            Button {
+                guard let view = runtime.trialView, !view.hasMarkedText(), !view.string.isEmpty else { return }
+                NSPasteboard.general.clearContents()
+                copied = NSPasteboard.general.setString(view.string, forType: .string)
+            } label: {
+                Label(copied ? "已复制" : "复制", systemImage: copied ? "checkmark" : "doc.on.doc")
+            }
+            .disabled(!canEditDraft)
+            .opacity(canEditDraft ? 1 : 0.66)
+            Button {
+                copied = false
+                runtime.trialView?.clearDraft()
+            } label: {
+                Label("清空", systemImage: "trash")
+            }
+            .disabled(!canEditDraft)
+            .opacity(canEditDraft ? 1 : 0.66)
+        }
+        .buttonStyle(.borderless)
+        .font(.system(size: 13))
+        .foregroundStyle(palette.secondary)
+        .padding(.horizontal, 23)
+        .frame(height: 57)
+    }
+
+    @ViewBuilder private var shortcutHints: some View {
+        shortcutHint("按住说话", shortcut: model.preferences.hold)
+        shortcutHint("连续听写", shortcut: model.preferences.toggle)
     }
 
     private func shortcutHint(_ title: String, shortcut: Hotkey) -> some View {
-        HStack(spacing: 5) {
-            Text(title).font(.caption).foregroundStyle(palette.secondary)
-            Keycap(shortcut: shortcut, palette: palette)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func quickLink(_ title: String, page: SettingsPage, icon: String) -> some View {
-        Button { go(page) } label: {
+        Button { go(.setup) } label: {
             HStack(spacing: 6) {
-                Image(systemName: icon).foregroundStyle(palette.ink)
-                Text(title).lineLimit(1)
-                Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold))
+                Text(title).font(.system(size: 12)).foregroundStyle(palette.secondary)
+                Keycap(shortcut: shortcut, palette: palette)
             }
-            .font(.system(size: 11, weight: .medium))
-            .padding(.vertical, 5)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
-        .foregroundStyle(palette.secondary)
+        .buttonStyle(.plain)
+        .help("更改\(title)快捷键")
+        .accessibilityLabel("\(title) \(shortcut.label)")
+        .accessibilityHint("打开快捷键与权限")
     }
 }
 
@@ -154,22 +208,37 @@ struct Keycap: View {
     let shortcut: Hotkey
     let palette: InkPalette
 
+    private var keys: [String] {
+        let mask = UInt32(controlKey | optionKey | shiftKey | cmdKey)
+        let modifiers = (shortcut.modifiers & mask).nonzeroBitCount
+        let label = shortcut.label
+        return label.prefix(modifiers).map { String($0) } + [String(label.dropFirst(modifiers))]
+    }
+
     var body: some View {
-        Text(shortcut.label)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(palette.secondary)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(palette.editor, in: RoundedRectangle(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.edge))
-            .fixedSize()
+        HStack(spacing: 5) {
+            ForEach(Array(keys.enumerated()), id: \.offset) { _, key in
+                Text(key)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.text)
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 22, minHeight: 22)
+                    .background {
+                        RoundedRectangle(cornerRadius: 5).fill(palette.keycap)
+                            .shadow(color: palette.shadow.opacity(0.10), radius: 1, y: 1)
+                    }
+                    .fixedSize()
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(shortcut.label)
     }
 }
 
 @MainActor
 struct TrialEditor: NSViewRepresentable {
     let runtime: VoiceRuntime
-    let draftChanged: (Bool) -> Void
+    let draftChanged: (Int) -> Void
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -191,7 +260,8 @@ struct TrialEditor: NSViewRepresentable {
         view.font = .systemFont(ofSize: 17)
         view.textColor = .labelColor
         view.insertionPointColor = .labelColor
-        view.textContainerInset = NSSize(width: 14, height: 15)
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainerInset = NSSize(width: 23, height: 19)
         view.isAutomaticQuoteSubstitutionEnabled = false
         view.isAutomaticDashSubstitutionEnabled = false
         view.isAutomaticSpellingCorrectionEnabled = false
@@ -212,7 +282,7 @@ struct TrialEditor: NSViewRepresentable {
 
 @MainActor
 final class TrialTextView: NSTextView {
-    var draftChanged: ((Bool) -> Void)?
+    var draftChanged: ((Int) -> Void)?
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
@@ -221,22 +291,23 @@ final class TrialTextView: NSTextView {
         let point = NSPoint(x: origin.x + (textContainer?.lineFragmentPadding ?? 0), y: origin.y)
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let placeholder = dark
-            ? NSColor(srgbRed: 0.66, green: 0.77, blue: 0.76, alpha: 1)
-            : NSColor(srgbRed: 0.31, green: 0.39, blue: 0.39, alpha: 1)
-        ("在此键入文字，或开始听写。" as NSString).draw(at: point, withAttributes: [
-            .font: NSFont.systemFont(ofSize: 15), .foregroundColor: placeholder
+            ? NSColor(srgbRed: 0.67, green: 0.75, blue: 0.80, alpha: 1)
+            : NSColor(srgbRed: 0.31, green: 0.41, blue: 0.47, alpha: 1)
+        ("在这里输入，或开始听写…" as NSString).draw(at: point, withAttributes: [
+            .font: NSFont.systemFont(ofSize: 17), .foregroundColor: placeholder
         ])
     }
 
     override func didChangeText() {
         super.didChangeText()
         needsDisplay = true
-        draftChanged?(!string.isEmpty)
+        draftChanged?(string.count)
     }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
         needsDisplay = true
+        draftChanged?(self.string.count)
     }
 
     func clearDraft() {
@@ -253,21 +324,44 @@ final class TrialTextView: NSTextView {
 }
 
 private struct InkRecordButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
+    let palette: InkPalette
+    let phase: DictationSession.Phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
+    private var fill: LinearGradient {
+        let colors: [Color]
+        switch phase {
+        case .idle: colors = [inkColor(hovered ? 0x12b7ae : 0x11a6a0), inkColor(0x006662)]
+        case .listening: colors = [inkColor(0x24968a), inkColor(0x05494c)]
+        case .starting, .finishing: colors = [inkColor(0x428a89), inkColor(0x25585f)]
+        }
+        return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
     func makeBody(configuration: Configuration) -> some View {
-        let ink = configuration.isPressed
-            ? Color(red: 0.02, green: 0.28, blue: 0.25)
-            : Color(red: 0.04, green: hovered ? 0.43 : 0.36, blue: 0.32)
         configuration.label
-            .foregroundStyle(enabled ? .white : Color.secondary)
-            .padding(.horizontal, 15)
-            .frame(height: 34)
-            .background(enabled ? ink : Color.secondary.opacity(0.12), in: Capsule())
-            .contentShape(Capsule())
+            .foregroundStyle(.white)
+            .frame(width: 70, height: 70)
+            .background {
+                Circle().fill(fill)
+                    .overlay {
+                        Circle().strokeBorder(
+                            LinearGradient(colors: [.white.opacity(0.48), .clear, .black.opacity(0.18)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                        )
+                    }
+                    .shadow(color: inkColor(0x073330).opacity(0.22), radius: 7, y: 4)
+            }
+            .frame(width: 86, height: 86)
+            .background {
+                Color.clear.modifier(GlassSurface(palette: palette, color: palette.ring))
+            }
+            .contentShape(Circle())
+            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.93 : 1)
             .onHover { hovered = $0 }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hovered)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: phase)
     }
 }
