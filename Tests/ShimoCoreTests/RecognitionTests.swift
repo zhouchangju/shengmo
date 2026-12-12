@@ -129,6 +129,40 @@ final class RecognitionTests: XCTestCase {
         XCTAssertEqual(failure, [.recognition(.failed("百炼识别任务失败（InvalidParameter）。请检查 API Key、业务空间和模型权限。"))])
     }
 
+    func testQwenAccumulatesTaskReceiptsWithoutCountingEachEvent() throws {
+        var prefs = Preferences()
+        prefs.provider = .qwen
+        var wire = CloudProtocol(config: try prefs.snapshot { "fake-key" }, taskID: task)
+        let partial = #"{"usage":{"input_tokens":100,"output_tokens":5}}"#
+        _ = try wire.receive(ali("result-generated", id: UUID(), payload: partial))
+        XCTAssertEqual(wire.tokenUsage, QwenTokenUsage())
+        _ = try wire.receive(ali("result-generated", payload: partial))
+        _ = try wire.receive(ali("result-generated", payload: partial))
+        _ = try wire.receive(ali("result-generated", payload: #"{"usage":{"input_tokens":200}}"#))
+        _ = try wire.receive(ali("result-generated", payload: #"{"usage":{"input_tokens":150,"output_tokens":10}}"#))
+        XCTAssertEqual(wire.tokenUsage, QwenTokenUsage(input: 200, output: 10))
+        let malformed = #"{"usage":"ignored","output":{"sentence":{"begin_time":0,"text":"声墨"}}}"#
+        XCTAssertEqual(try wire.receive(ali("result-generated", payload: malformed)), [.recognition(.text("声墨"))])
+        let final = #"{"usage":{"input_tokens":300,"output_tokens":"unknown"}}"#
+        XCTAssertEqual(try wire.receive(ali("task-finished", payload: final)), [.recognition(.completed("声墨"))])
+        XCTAssertEqual(wire.tokenUsage, QwenTokenUsage(input: 300, output: 10))
+        XCTAssertEqual(try wire.receive(ali("task-finished", payload: partial)), [])
+
+        let now = Date(timeIntervalSince1970: 0)
+        var ledger = UsageLedger()
+        for tokens in [wire.tokenUsage, QwenTokenUsage(input: 2, output: 3), QwenTokenUsage()] {
+            let usage = DictationUsage(provider: .qwen, finishedAt: now, committed: true,
+                                       capturedPCMBytes: 32_000, sentPCMBytes: 32_000,
+                                       firstLatency: nil, tailLatency: nil, tokens: tokens, rate: .qwenBeijing)
+            ledger.record(usage)
+        }
+        let total = ledger.summary(for: .qwen, in: .lifetime, at: now)
+        XCTAssertEqual(total.tokens, QwenTokenUsage(input: 302, output: 13))
+        XCTAssertEqual(total.tokenReceiptCount, 2)
+        XCTAssertEqual(total.pricedAttempts, 2)
+        XCTAssertEqual(total.estimatedCNY ?? -1, 0.0018705, accuracy: 0.00000001)
+    }
+
     func testAliUsesDocumentedTimestampsWhenSentenceIDsAreAbsent() throws {
         for provider in [Provider.qwen, .fun] {
             var prefs = Preferences()

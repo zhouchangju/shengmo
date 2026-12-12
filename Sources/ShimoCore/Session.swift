@@ -198,6 +198,9 @@ public final class DictationSession {
                 end(run, message: "没有识别到可输入的文字。")
                 return
             }
+            if run.firstText == nil {
+                run.firstText = ProcessInfo.processInfo.systemUptime - run.started
+            }
             let tail = run.stopTime.map { ProcessInfo.processInfo.systemUptime - $0 }
             state = .idle
             let committed = run.composition.commit(outcome)

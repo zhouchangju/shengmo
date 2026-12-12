@@ -38,6 +38,7 @@ struct SettingsView: View {
     @State private var projectsExpanded = false
     @State private var confirmKeyDeletion = false
     @State private var confirmListDeletion = false
+    @State private var usagePeriod = UsagePeriod.today
 
     var body: some View {
         HStack(spacing: 0) {
@@ -296,20 +297,71 @@ struct SettingsView: View {
 
     private var statistics: some View {
         Group {
-            card("本机汇总") {
-                caption("从开始听写计首字延迟，从结束录音计定稿延迟。音频时长按本机采集计算，服务商账单以其控制台为准。")
-                ForEach(Provider.allCases) { provider in
-                    let stats = model.summaries[provider.rawValue] ?? Summary()
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(provider.label).font(.system(size: 13, weight: .semibold))
-                        caption("\(stats.committed) 次定稿 / \(stats.attempts) 次听写   ·   \(Int(stats.audioSeconds.rounded())) 秒音频")
-                        caption("平均首字 \(stats.first)   ·   平均定稿 \(stats.tail)")
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if provider != .doubao { Divider() }
+            card("上一次听写") {
+                if let latest = model.usage.latest {
+                    Text(latest.provider.label).font(.system(size: 13, weight: .semibold))
+                    caption("采集 \(seconds(latest.capturedSeconds))   ·   发送 \(seconds(latest.sentSeconds))")
+                    caption("首字 \(latency(latest.firstLatency))   ·   收尾 \(latency(latest.tailLatency))")
+                    if latest.provider == .qwen { caption(tokenLine(latest.tokens)) }
+                    LabeledContent("参考费用", value: estimate(latest.estimatedCNY))
+                } else {
+                    caption("暂无听写明细")
                 }
             }
+            card("按引擎汇总") {
+                Picker("统计时段", selection: $usagePeriod) {
+                    ForEach(UsagePeriod.allCases) { period in
+                        Text(period.label).tag(period)
+                    }
+                }
+                .pickerStyle(.segmented)
+                TimelineView(.everyMinute) { context in
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(Provider.allCases) { provider in
+                            let stats = model.usage.summary(for: provider, in: usagePeriod, at: context.date)
+                            if provider != .apple { Divider() }
+                            usageRow(provider, stats: stats)
+                        }
+                    }
+                }
+                caption("从开始听写计首字，从停止录音计收尾。发送时长按成功发送的原始 PCM 计算。升级前的数据只计入累计采集、次数和平均延迟。")
+                caption("费用为粗估，未扣除免费额度和资源包。账单以服务商控制台为准。")
+            }
         }
+    }
+
+    private func usageRow(_ provider: Provider, stats: UsageSummary) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(provider.label).font(.system(size: 13, weight: .semibold))
+            caption("\(stats.committed) 次定稿 / \(stats.attempts) 次听写")
+            caption("采集 \(seconds(stats.capturedSeconds))   ·   已记录发送 \(seconds(stats.sentSeconds ?? (provider == .apple ? 0 : nil)))")
+            caption("平均首字 \(latency(stats.averageFirstLatency))   ·   平均收尾 \(latency(stats.averageTailLatency))")
+            if provider == .qwen {
+                caption(tokenLine(stats.tokens))
+                if stats.attempts > 0 { caption("完整 Token 回执 \(stats.tokenReceiptCount) / \(stats.attempts) 次") }
+            }
+            let label = stats.pricedAttempts < stats.attempts ? "参考费用（可估部分）" : "参考费用"
+            LabeledContent(label, value: estimate(stats.estimatedCNY))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func seconds(_ value: Double?) -> String {
+        value.map { "\($0.formatted(.number.precision(.fractionLength(0...3)))) 秒" } ?? "—"
+    }
+
+    private func latency(_ value: Double?) -> String {
+        value.map { "\(($0 * 1_000).formatted(.number.precision(.fractionLength(0)))) ms" } ?? "—"
+    }
+
+    private func estimate(_ value: Double?) -> String {
+        value.map { "\($0.formatted(.number.precision(.fractionLength(2...7)))) 元" } ?? "—"
+    }
+
+    private func tokenLine(_ tokens: QwenTokenUsage) -> String {
+        let input = tokens.input?.formatted() ?? "未返回"
+        let output = tokens.output?.formatted() ?? "未返回"
+        return "输入 Token \(input)   ·   输出 Token \(output)"
     }
 
     private func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

@@ -62,23 +62,6 @@ enum Secrets {
     }
 }
 
-struct Summary: Codable {
-    var attempts = 0
-    var committed = 0
-    var audioSeconds = 0.0
-    var firstSamples = 0
-    var firstSum = 0.0
-    var tailSamples = 0
-    var tailSum = 0.0
-
-    var first: String { latency(sum: firstSum, samples: firstSamples) }
-    var tail: String { latency(sum: tailSum, samples: tailSamples) }
-
-    private func latency(sum: Double, samples: Int) -> String {
-        samples > 0 ? "\(Int(sum * 1000 / Double(samples))) ms" : "—"
-    }
-}
-
 @MainActor
 final class VoiceAppModel: ObservableObject {
     private let defaults: UserDefaults
@@ -87,7 +70,7 @@ final class VoiceAppModel: ObservableObject {
             if let saved = try? JSONEncoder().encode(preferences) { defaults.set(saved, forKey: "preferences") }
         }
     }
-    @Published private(set) var summaries: [String: Summary]
+    @Published private(set) var usage: UsageLedger
     @Published private(set) var phase = DictationSession.Phase.idle
     @Published var status = "就绪"
     @Published var shortcutStatus = ""
@@ -100,6 +83,7 @@ final class VoiceAppModel: ObservableObject {
     private struct Job {
         let id: UUID
         let inbox: PCMBuffer
+        let rate: UsageRate
         var microphone: Microphone?
         var driver: RecognitionDriver?
         var setup: Task<Void, Never>?
@@ -113,8 +97,7 @@ final class VoiceAppModel: ObservableObject {
         self.defaults = defaults
         preferences = defaults.data(forKey: "preferences")
             .flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) } ?? Preferences()
-        summaries = defaults.data(forKey: "summary")
-            .flatMap { try? JSONDecoder().decode([String: Summary].self, from: $0) } ?? [:]
+        usage = UsageLedger(saved: defaults.data(forKey: "usage"), legacy: defaults.data(forKey: "summary"))
         session.onStatus = { [weak self] phase, status in
             self?.phase = phase
             self?.status = status
@@ -146,7 +129,8 @@ final class VoiceAppModel: ObservableObject {
             session.cancel(target: target, message: "输入位置已变，本次听写已取消。")
             throw VoiceError("输入位置已变，本次听写已取消。")
         }
-        job = Job(id: id, inbox: PCMBuffer(), deadline: ProcessInfo.processInfo.systemUptime + 90)
+        job = Job(id: id, inbox: PCMBuffer(), rate: UsageRate(backend: config.backend, region: preferences.region),
+                  deadline: ProcessInfo.processInfo.systemUptime + 90)
         let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick(id) }
         }
@@ -222,14 +206,24 @@ final class VoiceAppModel: ObservableObject {
         done.setup?.cancel()
         done.driver?.cancel()
         done.microphone?.stop()
-        var summary = summaries[provider.rawValue] ?? Summary()
-        summary.attempts += 1
-        if committed { summary.committed += 1 }
-        summary.audioSeconds += Double(done.inbox.status.received) / 32_000
-        if let first { summary.firstSamples += 1; summary.firstSum += first }
-        if let tail { summary.tailSamples += 1; summary.tailSum += tail }
-        summaries[provider.rawValue] = summary
-        if let data = try? JSONEncoder().encode(summaries) { defaults.set(data, forKey: "summary") }
+        let finished = Date()
+        let timeZone = TimeZone.current
+        let captured = done.inbox.status.received
+        let rate = done.rate
+        let record = { [weak self] (sent: Int, tokens: QwenTokenUsage) in
+            guard let self else { return }
+            let sample = DictationUsage(provider: provider, finishedAt: finished, committed: committed,
+                                        capturedPCMBytes: captured, sentPCMBytes: sent,
+                                        firstLatency: first, tailLatency: tail, tokens: tokens, rate: rate)
+            self.usage.record(sample, timeZone: timeZone)
+            if let data = try? JSONEncoder().encode(self.usage) { self.defaults.set(data, forKey: "usage") }
+        }
+        if let cloud = done.driver as? CloudDriver {
+            let tokens = cloud.tokenUsage
+            Task { record(await cloud.settledPCMBytes(), tokens) }
+        } else {
+            record(0, QwenTokenUsage())
+        }
         didEnd?(id)
     }
 

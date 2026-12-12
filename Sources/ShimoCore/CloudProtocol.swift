@@ -18,6 +18,7 @@ public struct CloudProtocol {
     private var audioSequence: Int32 = 2
     private var acknowledged = false
     private var finished = false
+    public private(set) var tokenUsage = QwenTokenUsage()
 
     public init(config: RecognitionConfiguration, taskID: UUID) {
         self.config = config
@@ -157,6 +158,27 @@ public struct CloudProtocol {
                 let sentence: WireSentence?
             }
             let output: Output?
+            let usage: Usage?
+
+            init(from decoder: Decoder) throws {
+                let fields = try decoder.container(keyedBy: CodingKeys.self)
+                output = try fields.decodeIfPresent(Output.self, forKey: .output)
+                usage = try? fields.decode(Usage.self, forKey: .usage)
+            }
+
+            private enum CodingKeys: String, CodingKey { case output, usage }
+
+            struct Usage: Decodable {
+                let tokens: QwenTokenUsage
+
+                init(from decoder: Decoder) throws {
+                    let fields = try decoder.container(keyedBy: CodingKeys.self)
+                    tokens = QwenTokenUsage(input: try? fields.decode(Int.self, forKey: .input_tokens),
+                                            output: try? fields.decode(Int.self, forKey: .output_tokens))
+                }
+
+                private enum CodingKeys: String, CodingKey { case input_tokens, output_tokens }
+            }
         }
         let header: Header
         let payload: Payload?
@@ -165,6 +187,9 @@ public struct CloudProtocol {
     private mutating func receiveAli(_ data: Data) throws -> [CloudUpdate] {
         let message = try JSONDecoder().decode(AliMessage.self, from: data)
         guard UUID(uuidString: message.header.task_id) == taskID else { return [] }
+        if config.backend.provider == .qwen, let usage = message.payload?.usage {
+            tokenUsage.observe(usage.tokens)
+        }
         switch message.header.event {
         case "task-started":
             return [.ready]

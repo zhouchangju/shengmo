@@ -216,6 +216,7 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
 @MainActor
 final class CloudDriver: RecognitionDriver {
     private var wire: CloudProtocol
+    private let sendCounter = PCMSendCounter()
     private let inbox: PCMBuffer
     private let emit: (RecognitionEvent) -> Void
     private let connection: URLSession
@@ -225,6 +226,13 @@ final class CloudDriver: RecognitionDriver {
     private var ready = false
     private var terminal = false
     private var finishRequested = false
+
+    var tokenUsage: QwenTokenUsage { wire.tokenUsage }
+
+    func settledPCMBytes() async -> Int {
+        await sender?.value
+        return sendCounter.bytes
+    }
 
     init(config: RecognitionConfiguration, id: UUID, inbox: PCMBuffer,
          emit: @escaping (RecognitionEvent) -> Void) throws {
@@ -281,13 +289,14 @@ final class CloudDriver: RecognitionDriver {
             if let pcm = inbox.take(chunk: size, reserving: reserve) {
                 let bytesPerSecond = status.pendingBytes >= 2 * size + reserve ? 64_000.0 : 32_000.0
                 nextPacket = ProcessInfo.processInfo.systemUptime + Double(pcm.count) / bytesPerSecond
-                try await send(wire.audio(pcm))
+                try await send(wire.audio(pcm), pcmBytes: pcm.count)
             } else if status.closed {
-                let finalFrames = try wire.finish(tail: inbox.tail())
+                let tail = inbox.tail()
+                let finalFrames = try wire.finish(tail: tail)
                 for (index, frame) in finalFrames.enumerated() {
                     try Task.checkCancellation()
                     if index == finalFrames.count - 1 { finishRequested = true }
-                    try await send(frame)
+                    try await send(frame, pcmBytes: index == 0 ? tail.count : 0)
                 }
                 return
             } else {
@@ -296,10 +305,12 @@ final class CloudDriver: RecognitionDriver {
         }
     }
 
-    private func send(_ frame: CloudFrame) async throws {
-        switch frame {
-        case .text(let text): try await socket.send(.string(text))
-        case .binary(let data): try await socket.send(.data(data))
+    private func send(_ frame: CloudFrame, pcmBytes: Int = 0) async throws {
+        try await sendCounter.send(pcmBytes: pcmBytes) {
+            switch frame {
+            case .text(let text): try await socket.send(.string(text))
+            case .binary(let data): try await socket.send(.data(data))
+            }
         }
     }
 
@@ -356,7 +367,6 @@ final class CloudDriver: RecognitionDriver {
         terminal = true
         sender?.cancel()
         receiver?.cancel()
-        sender = nil
         receiver = nil
         socket.cancel(with: .goingAway, reason: nil)
         connection.invalidateAndCancel()

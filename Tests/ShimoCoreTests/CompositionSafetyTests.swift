@@ -111,5 +111,24 @@ final class CompositionSafetyTests: XCTestCase {
         XCTAssertEqual(editor.text, "确定")
         XCTAssertEqual(session.phase, .idle)
     }
+
+    @MainActor
+    func testFinalOnlyResultStillHasFirstTextAndTailLatency() async throws {
+        let editor = Editor()
+        let session = DictationSession()
+        var measured = false
+        session.onEnd = { _, _, committed, first, tail in
+            measured = true
+            XCTAssertTrue(committed)
+            XCTAssertNotNil(first)
+            XCTAssertNotNil(tail)
+        }
+        let id = try session.begin(target: editor, config: Preferences().snapshot { nil })
+        session.listening(id)
+        session.stop(id)
+        session.receive(.completed("只有定稿"), id: id)
+        XCTAssertEqual(editor.written, ["只有定稿"])
+        XCTAssertTrue(measured)
+    }
 }
 
