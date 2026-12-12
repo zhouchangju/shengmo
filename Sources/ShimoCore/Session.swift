@@ -1,0 +1,213 @@
+import Foundation
+
+@MainActor
+public protocol TextTarget: AnyObject {
+    var selection: NSRange { get }
+    var marked: NSRange { get }
+    var isCurrent: Bool { get }
+    func substring(in range: NSRange) -> NSAttributedString?
+    func mark(_ text: String, selected: NSRange, replacing: NSRange)
+    func insert(_ text: Any, replacing: NSRange)
+    func restore(_ text: NSAttributedString, replacing: NSRange, selection: NSRange)
+}
+
+extension TextTarget {
+    public func restore(_ text: NSAttributedString, replacing: NSRange, selection: NSRange) {
+        insert(text, replacing: replacing)
+    }
+}
+
+@MainActor
+private final class Composition {
+    let target: TextTarget
+    let originalRange: NSRange
+    let original: NSAttributedString
+    var draft: String?
+    private static let automatic = NSRange(location: NSNotFound, length: 0)
+
+    init(_ target: TextTarget) throws {
+        let selection = target.selection
+        guard target.isCurrent, Self.valid(selection) else {
+            throw VoiceError("请先将光标放在可编辑的输入框内。")
+        }
+        guard target.marked.location == NSNotFound || target.marked.length == 0 else {
+            throw VoiceError("请先确认或取消当前输入法的组字。")
+        }
+        if selection.length == 0 {
+            original = NSAttributedString(string: "")
+        } else if let selected = target.substring(in: selection), selected.length == selection.length {
+            original = NSAttributedString(attributedString: selected)
+        } else {
+            throw VoiceError("这个输入框无法安全恢复选区，请取消选中后再试。")
+        }
+        self.target = target
+        originalRange = selection
+    }
+
+    private static func valid(_ range: NSRange) -> Bool {
+        range.location >= 0 && range.length >= 0 && range.location < NSNotFound
+            && range.length < NSNotFound - range.location
+    }
+
+    private var ownMark: NSRange? {
+        guard let draft else { return nil }
+        let expected = NSRange(location: originalRange.location, length: draft.utf16.count)
+        guard target.marked == expected, target.substring(in: expected)?.string == draft else { return nil }
+        return expected
+    }
+
+    var valid: Bool {
+        guard target.isCurrent else { return false }
+        if draft != nil {
+            guard let ownMark else { return false }
+            return target.selection == NSRange(location: NSMaxRange(ownMark), length: 0)
+        }
+        return target.selection == originalRange
+            && (target.marked.location == NSNotFound || target.marked.length == 0)
+            && (originalRange.length == 0 || target.substring(in: originalRange)?.isEqual(to: original) == true)
+    }
+
+    func update(_ text: String) -> Bool {
+        guard valid else { return false }
+        if text == draft { return true }
+        if text.isEmpty {
+            restore()
+            return valid
+        }
+        let range = ownMark ?? Self.automatic
+        draft = text
+        target.mark(text, selected: NSRange(location: text.utf16.count, length: 0), replacing: range)
+        return valid
+    }
+
+    func commit(_ text: String) -> Bool {
+        guard valid else { return false }
+        target.insert(text, replacing: ownMark ?? Self.automatic)
+        draft = nil
+        return true
+    }
+
+    func restore() {
+        if let ownMark {
+            target.restore(original, replacing: ownMark, selection: originalRange)
+        }
+        draft = nil
+    }
+}
+
+@MainActor
+public final class DictationSession {
+    public enum Phase: Equatable { case idle, starting, listening, finishing }
+
+    @MainActor
+    private final class Run {
+        let id = UUID()
+        let composition: Composition
+        let config: RecognitionConfiguration
+        let started = ProcessInfo.processInfo.systemUptime
+        var firstText: TimeInterval?
+        var stopTime: TimeInterval?
+
+        init(composition: Composition, config: RecognitionConfiguration) {
+            self.composition = composition
+            self.config = config
+        }
+    }
+
+    private enum State {
+        case idle, starting(Run), listening(Run), finishing(Run)
+
+        var run: Run? {
+            switch self {
+            case .idle: nil
+            case .starting(let run), .listening(let run), .finishing(let run): run
+            }
+        }
+    }
+
+    private var state = State.idle
+    public var phase: Phase {
+        switch state {
+        case .idle: .idle
+        case .starting: .starting
+        case .listening: .listening
+        case .finishing: .finishing
+        }
+    }
+
+    public var onStatus: ((Phase, String) -> Void)?
+    public var onEnd: ((UUID, Provider, Bool, TimeInterval?, TimeInterval?) -> Void)?
+
+    public init() {}
+
+    public func begin(target: TextTarget, config: RecognitionConfiguration) throws -> UUID {
+        guard state.run == nil else { throw VoiceError("上一段听写尚未结束。") }
+        let run = Run(composition: try Composition(target), config: config)
+        state = .starting(run)
+        onStatus?(.starting, "准备开始…")
+        return run.id
+    }
+
+    public func listening(_ id: UUID) {
+        guard case .starting(let run) = state, run.id == id else { return }
+        guard checkTarget(id) else { return }
+        state = .listening(run)
+        onStatus?(.listening, "正在听写 · Esc 取消")
+    }
+
+    public func stop(_ id: UUID) {
+        guard let run = state.run, run.id == id, phase != .finishing, checkTarget(id) else { return }
+        run.stopTime = ProcessInfo.processInfo.systemUptime
+        state = .finishing(run)
+        onStatus?(.finishing, "正在定稿…")
+    }
+
+    @discardableResult
+    public func checkTarget(_ id: UUID) -> Bool {
+        guard let run = state.run, run.id == id else { return false }
+        if run.composition.valid { return true }
+        end(run, message: "输入位置已变，本次听写已取消。")
+        return false
+    }
+
+    public func receive(_ event: RecognitionEvent, id: UUID) {
+        guard let run = state.run, run.id == id, checkTarget(id) else { return }
+        switch event {
+        case .text(let text):
+            guard phase != .starting else { return }
+            if !text.isEmpty, run.firstText == nil {
+                run.firstText = ProcessInfo.processInfo.systemUptime - run.started
+            }
+            if !run.composition.update(run.config.replacements.apply(text)) {
+                end(run, message: "此输入框没有接受可验证的预编辑，已取消。")
+            }
+        case .completed(let text):
+            guard phase != .starting else { return }
+            let outcome = run.config.replacements.apply(text).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !outcome.isEmpty else {
+                end(run, message: "没有识别到可输入的文字。")
+                return
+            }
+            let tail = run.stopTime.map { ProcessInfo.processInfo.systemUptime - $0 }
+            state = .idle
+            let committed = run.composition.commit(outcome)
+            if !committed { run.composition.restore() }
+            onEnd?(id, run.config.backend.provider, committed, run.firstText, tail)
+            onStatus?(.idle, committed ? "已输入" : "输入位置已变，本次听写已取消。")
+        case .failed(let message):
+            end(run, message: message)
+        }
+    }
+
+    public func cancel(target: TextTarget? = nil, message: String = "听写已取消。") {
+        guard let run = state.run, target == nil || run.composition.target === target else { return }
+        end(run, message: message)
+    }
+
+    private func end(_ run: Run, message: String) {
+        state = .idle
+        run.composition.restore()
+        onEnd?(run.id, run.config.backend.provider, false, run.firstText, nil)
+        onStatus?(.idle, message)
+    }
+}

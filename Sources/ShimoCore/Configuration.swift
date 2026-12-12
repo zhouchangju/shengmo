@@ -1,0 +1,169 @@
+import Foundation
+
+public let applicationID = "com.leozhou.inputmethod.ShimoVoice"
+
+public enum Provider: String, CaseIterable, Codable, Identifiable {
+    case apple, qwen, fun, doubao
+
+    public var id: Self { self }
+    public var label: String {
+        switch self {
+        case .apple: "Apple 本机"
+        case .qwen: "阿里云 · 千问语音"
+        case .fun: "阿里云 · Fun-ASR"
+        case .doubao: "火山引擎 · 豆包语音 2.0"
+        }
+    }
+}
+
+public enum AliRegion: String, CaseIterable, Codable {
+    case beijing = "cn-beijing"
+    case singapore = "ap-southeast-1"
+    public var label: String { self == .beijing ? "北京" : "新加坡" }
+}
+
+public enum DoubaoResource: String, CaseIterable, Codable {
+    case duration = "volc.seedasr.sauc.duration"
+    case concurrent = "volc.seedasr.sauc.concurrent"
+}
+
+public enum AppleLanguage: String, CaseIterable, Codable {
+    case chinese = "zh-CN"
+    case english = "en-US"
+    public var label: String { self == .chinese ? "普通话" : "英语（美国）" }
+}
+
+public struct Hotkey: Hashable, Codable {
+    public var code: UInt32
+    public var modifiers: UInt32
+
+    public init(code: UInt32, modifiers: UInt32) {
+        self.code = code
+        self.modifiers = modifiers
+    }
+}
+
+public struct WordList: Identifiable, Codable, Equatable {
+    public var id = UUID()
+    public var name: String
+    public var words = ""
+    public var funVocabularyID = ""
+
+    public init(name: String) { self.name = name }
+}
+
+public struct Preferences: Codable, Equatable {
+    public var provider = Provider.apple
+    public var appleLanguage = AppleLanguage.chinese
+    public var workspace = ""
+    public var region = AliRegion.beijing
+    public var doubaoResource = DoubaoResource.duration
+    public var polish = false
+    public var words = ""
+    public var rules = ""
+    public var lists: [WordList] = []
+    public var activeList: UUID?
+    public var hold = Hotkey(code: 49, modifiers: 0x1800)
+    public var toggle = Hotkey(code: 49, modifiers: 0x1A00)
+
+    public init() {}
+
+    public func snapshot(key: () throws -> String?) throws -> RecognitionConfiguration {
+        let list = lists.first { $0.id == activeList }
+        var seen = Set<String>()
+        let hotwords = ((list?.words ?? "") + "\n" + words).split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && $0.count <= 40 && seen.insert($0).inserted }
+        let backend: Backend
+        if provider == .apple {
+            backend = .apple(appleLanguage)
+        } else {
+            guard let secret = try key(), !secret.isEmpty else {
+                throw VoiceError("请在设置中保存\(provider.label)的 API Key。")
+            }
+            if provider == .doubao {
+                backend = .doubao(key: secret, resource: doubaoResource)
+            } else {
+                let id = workspace.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                guard id.range(of: "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+                               options: .regularExpression) != nil,
+                      let url = URL(string: "wss://\(id).\(region.rawValue).maas.aliyuncs.com/api-ws/v1/inference") else {
+                    throw VoiceError("请填写百炼业务空间 ID 和对应地域。")
+                }
+                backend = provider == .qwen
+                    ? .qwen(url: url, key: secret, polish: polish)
+                    : .fun(url: url, key: secret, vocabularyID: list?.funVocabularyID
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+            }
+        }
+        return RecognitionConfiguration(backend: backend, hotwords: Array(hotwords.prefix(100)),
+                                        replacements: Replacements(rules))
+    }
+}
+
+public enum Backend {
+    case apple(AppleLanguage)
+    case qwen(url: URL, key: String, polish: Bool)
+    case fun(url: URL, key: String, vocabularyID: String)
+    case doubao(key: String, resource: DoubaoResource)
+
+    public var provider: Provider {
+        switch self {
+        case .apple: .apple
+        case .qwen: .qwen
+        case .fun: .fun
+        case .doubao: .doubao
+        }
+    }
+}
+
+public struct RecognitionConfiguration {
+    public let backend: Backend
+    public let hotwords: [String]
+    public let replacements: Replacements
+}
+
+public struct Replacements {
+    private let values: [String: String]
+    private let expression: NSRegularExpression?
+
+    public init(_ lines: String) {
+        var rules: [String: String] = [:]
+        for line in lines.split(whereSeparator: \.isNewline) {
+            guard let separator = line.range(of: "=>") else { continue }
+            let from = line[..<separator.lowerBound].trimmingCharacters(in: .whitespaces)
+            guard !from.isEmpty else { continue }
+            rules[from] = line[separator.upperBound...].trimmingCharacters(in: .whitespaces)
+        }
+        let literals = rules.keys.sorted {
+            $0.utf16.count == $1.utf16.count ? $0 < $1 : $0.utf16.count > $1.utf16.count
+        }.map { NSRegularExpression.escapedPattern(for: $0) }
+        values = rules
+        expression = literals.isEmpty ? nil : try? NSRegularExpression(pattern: literals.joined(separator: "|"))
+    }
+
+    public func apply(_ input: String) -> String {
+        guard let expression else { return input }
+        let original = input as NSString
+        let result = NSMutableString(string: input)
+        let matches = expression.matches(in: input, range: NSRange(location: 0, length: original.length))
+        for match in matches.reversed() {
+            if let replacement = values[original.substring(with: match.range)] {
+                result.replaceCharacters(in: match.range, with: replacement)
+            }
+        }
+        return result as String
+    }
+}
+
+public struct VoiceError: LocalizedError {
+    public let message: String
+    public init(_ message: String) { self.message = message }
+    public var errorDescription: String? { message }
+}
+
+public enum RecognitionEvent: Equatable {
+    case text(String)
+    case completed(String)
+    case failed(String)
+}

@@ -1,0 +1,178 @@
+import Foundation
+import XCTest
+@testable import ShimoCore
+
+final class RecognitionTests: XCTestCase {
+    private let task = UUID(uuidString: "2bf83b9a-baeb-4fda-8d9a-112233445566")!
+
+    func testLocalSnapshotDoesNotReadCredentialsAndReplacementsDoNotCascade() throws {
+        var prefs = Preferences()
+        prefs.words = "声墨\nNeovim"
+        prefs.rules = "声墨 => ShimoVoice\nShimoVoice => 其他\n声 => 音\n.? => !"
+        var project = WordList(name: "编辑器")
+        project.words = "Neovim\nAppKit"
+        prefs.lists = [project]
+        prefs.activeList = project.id
+        let configuration = try prefs.snapshot { XCTFail("local mode reads credentials"); return nil }
+        XCTAssertEqual(configuration.backend.provider, .apple)
+        XCTAssertEqual(configuration.hotwords, ["Neovim", "AppKit", "声墨"])
+        XCTAssertEqual(configuration.replacements.apply("声墨说声.?"), "ShimoVoice说音!")
+        prefs.words = "变更"
+        XCTAssertEqual(configuration.hotwords, ["Neovim", "AppKit", "声墨"])
+    }
+
+    func testCloudConfigurationValidatesKeyAndRestrictsTheWorkspaceHostname() throws {
+        var prefs = Preferences()
+        prefs.provider = .qwen
+        prefs.workspace = "good.evil.example/"
+        XCTAssertThrowsError(try prefs.snapshot { "fake-key" })
+        prefs.workspace = "llm-12345"
+        XCTAssertThrowsError(try prefs.snapshot { nil })
+        prefs.region = .singapore
+        let cloud = CloudProtocol(config: try prefs.snapshot { "fake-key" }, taskID: task)
+        let request = try cloud.request()
+        XCTAssertEqual(request.url?.absoluteString, "wss://llm-12345.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/inference")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fake-key")
+    }
+
+    func testQwenUsesInstantVocabularyWithIntermediateResultsAndOptInPolish() throws {
+        var prefs = Preferences()
+        prefs.provider = .qwen
+        prefs.workspace = "llm-12345"
+        prefs.words = "声墨\nInputMethodKit"
+        let wire = CloudProtocol(config: try prefs.snapshot { "fake-key" }, taskID: task)
+        let request = try object(wire.start())
+        let payload = try XCTUnwrap(request["payload"] as? [String: Any])
+        let parameters = try XCTUnwrap(payload["parameters"] as? [String: Any])
+        XCTAssertEqual(payload["model"] as? String, "qwen-audio-3.1-asr-flash-message")
+        XCTAssertEqual(parameters["sample_rate"] as? Int, 16_000)
+        XCTAssertEqual(parameters["intermediate_result_enabled"] as? Bool, true)
+        XCTAssertEqual(parameters["disfluency_removal_enabled"] as? Bool, false)
+        XCTAssertEqual(parameters["vocabulary"] as? [String: Int], ["声墨": 4, "InputMethodKit": 4])
+        let tail = Data([1, 2])
+        let finish = try wire.finish(tail: tail)
+        XCTAssertEqual(finish.first, .binary(tail))
+        XCTAssertEqual((try object(finish[1])["header"] as? [String: String])?["action"], "finish-task")
+    }
+
+    func testAliStreamingRevisesOneSentenceAndCommitsOnlyOnTaskFinished() throws {
+        var prefs = Preferences()
+        prefs.provider = .qwen
+        prefs.workspace = "llm-12345"
+        var wire = CloudProtocol(config: try prefs.snapshot { "fake-key" }, taskID: task)
+        XCTAssertEqual(try wire.receive(ali("task-started")), [.ready])
+        XCTAssertEqual(try wire.receive(aliSentence(1, "是", finished: false)), [.recognition(.text("是"))])
+        XCTAssertEqual(try wire.receive(aliSentence(1, "声墨", finished: false)), [.recognition(.text("声墨"))])
+        XCTAssertEqual(try wire.receive(aliSentence(1, "声墨。", finished: true)), [.recognition(.text("声墨。"))])
+        XCTAssertEqual(try wire.receive(aliSentence(1, "过期", finished: false)), [])
+        XCTAssertEqual(try wire.receive(aliSentence(0, "", finished: false, heartbeat: true)), [])
+        XCTAssertEqual(try wire.receive(aliSentence(2, "Hello", finished: true)), [.recognition(.text("声墨。Hello"))])
+        XCTAssertEqual(try wire.receive(ali("task-finished", id: UUID())), [])
+        XCTAssertEqual(try wire.receive(ali("task-finished")), [.recognition(.completed("声墨。Hello"))])
+        XCTAssertEqual(try wire.receive(ali("task-finished")), [])
+    }
+
+    func testFunUsesSupportedVocabularyAndContextAndDoesNotExposeErrorBody() throws {
+        var prefs = Preferences()
+        prefs.provider = .fun
+        prefs.workspace = "llm-12345"
+        prefs.words = "Swift\n声墨"
+        var project = WordList(name: "项目")
+        project.funVocabularyID = "vocab-demo"
+        prefs.lists = [project]
+        prefs.activeList = project.id
+        var wire = CloudProtocol(config: try prefs.snapshot { "fake-key" }, taskID: task)
+        let payload = try XCTUnwrap(try object(wire.start())["payload"] as? [String: Any])
+        XCTAssertEqual(payload["model"] as? String, "fun-asr-realtime")
+        XCTAssertEqual((payload["parameters"] as? [String: Any])?["vocabulary_id"] as? String, "vocab-demo")
+        let input = try XCTUnwrap(payload["input"] as? [String: Any])
+        let context = try XCTUnwrap(input["context"] as? [[String: Any]])
+        XCTAssertEqual(context.first?["role"] as? String, "user")
+        XCTAssertEqual((context.first?["content"] as? [[String: String]])?.first,
+                       ["type": "input_text", "text": "Swift、声墨"])
+        let failure = try wire.receive(ali("task-failed", extra: ",\"error_code\":\"InvalidParameter\",\"error_message\":\"private body\""))
+        XCTAssertEqual(failure, [.recognition(.failed("百炼识别任务失败（InvalidParameter）。请检查 API Key、业务空间和模型权限。"))])
+    }
+
+    func testDoubaoBinaryHandshakeAudioTailAndWholeResult() throws {
+        var prefs = Preferences()
+        prefs.provider = .doubao
+        prefs.words = "声墨"
+        var wire = CloudProtocol(config: try prefs.snapshot { "fake-key" }, taskID: task)
+        let request = try wire.request()
+        XCTAssertEqual(request.url?.path, "/api/v3/sauc/bigmodel_async")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Api-Key"), "fake-key")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Api-Resource-Id"), "volc.seedasr.sauc.duration")
+        guard case .binary(let handshake) = try wire.start() else { return XCTFail("expected binary frame") }
+        XCTAssertEqual(Array(handshake.prefix(4)), [0x11, 0x10, 0x10, 0])
+        let config = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(handshake.dropFirst(8))) as? [String: Any])
+        let options = try XCTUnwrap(config["request"] as? [String: Any])
+        XCTAssertEqual(options["result_type"] as? String, "full")
+        let context = try XCTUnwrap((options["corpus"] as? [String: String])?["context"])
+        let hotwords = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(context.utf8)) as? [String: [[String: String]]])
+        XCTAssertEqual(hotwords["hotwords"], [["word": "声墨"]])
+        XCTAssertEqual(wire.audio(Data([1, 2])), .binary(Data([0x11, 0x20, 0, 0, 0, 0, 0, 2, 1, 2])))
+        XCTAssertEqual(try wire.finish(tail: Data([3, 4])),
+                       [.binary(Data([0x11, 0x22, 0, 0, 0, 0, 0, 2, 3, 4]))])
+
+        XCTAssertEqual(try wire.receive(volc(sequence: 2, body: #"{"result":{"text":"声","utterances":[{"definite":true}]}}"#)),
+                       [.recognition(.text("声"))])
+        XCTAssertEqual(try wire.receive(volc(sequence: 1, body: #"{"result":{"text":"旧"}} "#)), [])
+        XCTAssertEqual(try wire.receive(volc(sequence: 3, body: #"{"result":{"text":"声墨"}} "#)),
+                       [.recognition(.text("声墨"))])
+        XCTAssertEqual(try wire.receive(volc(sequence: -4, body: #"{"result":{"text":"声墨。"}} "#)),
+                       [.recognition(.completed("声墨。"))])
+        XCTAssertEqual(try wire.receive(volc(sequence: -5, body: "{}")), [])
+    }
+
+    func testDoubaoChecksPayloadLengthAndParsesErrorFrame() throws {
+        var prefs = Preferences()
+        prefs.provider = .doubao
+        var wire = CloudProtocol(config: try prefs.snapshot { "fake-key" }, taskID: task)
+        XCTAssertThrowsError(try wire.receive(.binary(Data([0x11, 0x90, 0x10, 0, 0, 0, 0, 9]))))
+        let error = Data([0x11, 0xf0, 0x00, 0, 0, 0, 0, 23, 0, 0, 0, 1, 88])
+        XCTAssertEqual(try wire.receive(.binary(error)),
+                       [.recognition(.failed("豆包识别失败（23）。请核对语音服务和计费资源。"))])
+    }
+
+    func testPCMBufferKeepsHeadAndTailAtCapacityAndRejectsLateAudio() {
+        let buffer = PCMBuffer(capacity: 12)
+        buffer.append(Data(0..<8))
+        buffer.append(Data(8..<20))
+        XCTAssertTrue(buffer.status.overflowed)
+        XCTAssertEqual(buffer.take(chunk: 6, reserving: 2), Data(0..<6))
+        buffer.close()
+        buffer.append(Data([20, 21]))
+        XCTAssertEqual(buffer.tail(), Data(14..<20))
+        XCTAssertTrue(buffer.status.closed)
+        XCTAssertEqual(buffer.status.received, 20)
+    }
+
+    private func object(_ frame: CloudFrame) throws -> [String: Any] {
+        guard case .text(let text) = frame else { throw VoiceError("expected JSON text") }
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+    }
+
+    private func ali(_ event: String, id: UUID? = nil, extra: String = "", payload: String = "{}") -> CloudFrame {
+        .text("""
+        {"header":{"event":"\(event)","task_id":"\((id ?? task).uuidString.lowercased())"\(extra)},"payload":\(payload)}
+        """)
+    }
+
+    private func aliSentence(_ id: Int, _ text: String, finished: Bool, heartbeat: Bool = false) -> CloudFrame {
+        ali("result-generated", payload: """
+        {"output":{"sentence":{"sentence_id":\(id),"text":"\(text)","sentence_end":\(finished),"heartbeat":\(heartbeat)}}}
+        """)
+    }
+
+    private func volc(sequence: Int32, body: String) -> CloudFrame {
+        let json = Data(body.utf8)
+        var frame = Data([0x11, sequence < 0 ? 0x93 : 0x91, 0x10, 0])
+        for value in [UInt32(bitPattern: sequence), UInt32(json.count)] {
+            var bigEndian = value.bigEndian
+            withUnsafeBytes(of: &bigEndian) { frame.append(contentsOf: $0) }
+        }
+        frame.append(json)
+        return .binary(frame)
+    }
+}
