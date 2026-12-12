@@ -255,9 +255,10 @@ final class CloudDriver: RecognitionDriver {
 
     private func sendAudio(startingWith first: CloudFrame) async throws {
         try await send(first)
-        if wire.readyAfterStart { ready = true }
         let deadline = ProcessInfo.processInfo.systemUptime + 8
         var nextPacket = ProcessInfo.processInfo.systemUptime
+        let size = wire.chunkBytes
+        let reserve = wire.reservesFinalAudio ? 640 : 0
         while !Task.isCancelled, !terminal {
             if !ready {
                 guard ProcessInfo.processInfo.systemUptime < deadline else {
@@ -267,19 +268,19 @@ final class CloudDriver: RecognitionDriver {
                 try await Task.sleep(nanoseconds: 20_000_000)
                 continue
             }
-            let status = inbox.status
-            if status.captureFailed || status.overflowed {
-                end(.failed("音频转换失败或网络发送积压，本次听写已取消。"))
-                return
-            }
-            let size = wire.chunkBytes
             let now = ProcessInfo.processInfo.systemUptime
             if nextPacket > now {
                 try await Task.sleep(nanoseconds: UInt64((nextPacket - now) * 1_000_000_000))
             }
             try Task.checkCancellation()
-            if let pcm = inbox.take(chunk: size, reserving: wire.readyAfterStart ? 640 : 0) {
-                nextPacket = ProcessInfo.processInfo.systemUptime + Double(pcm.count) / 32_000
+            let status = inbox.status
+            if status.captureFailed || status.overflowed {
+                end(.failed("音频转换失败或网络发送积压，本次听写已取消。"))
+                return
+            }
+            if let pcm = inbox.take(chunk: size, reserving: reserve) {
+                let bytesPerSecond = status.pendingBytes >= 2 * size + reserve ? 64_000.0 : 32_000.0
+                nextPacket = ProcessInfo.processInfo.systemUptime + Double(pcm.count) / bytesPerSecond
                 try await send(wire.audio(pcm))
             } else if status.closed {
                 let finalFrames = try wire.finish(tail: inbox.tail())

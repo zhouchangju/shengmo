@@ -6,8 +6,9 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [.executable(name: "ShimoVoice", targets: ["ShimoVoice"])],
     targets: [
-        .target(name: "ShimoCore"),
+        .systemLibrary(name: "CZlib"),
+        .target(name: "ShimoCore", dependencies: ["CZlib"]),
         .executableTarget(name: "ShimoVoice", dependencies: ["ShimoCore"]),
-        .testTarget(name: "ShimoCoreTests", dependencies: ["ShimoCore"])
+        .testTarget(name: "ShimoCoreTests", dependencies: ["ShimoCore"], resources: [.copy("Fixtures")])
     ]
 )

@@ -97,6 +97,8 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if recordingMonitor != nil { stopShortcutCapture() }
     }
 
+    func isSettingsWindow(_ window: NSWindow) -> Bool { settings === window }
+
     private func currentTarget() -> TextTarget? {
         if NSApp.isActive, let trialView, trialView.window?.firstResponder === trialView {
             return TextViewTarget(trialView) { view in

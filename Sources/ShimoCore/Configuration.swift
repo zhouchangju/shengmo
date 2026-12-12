@@ -6,6 +6,7 @@ public enum Provider: String, CaseIterable, Codable, Identifiable {
     case apple, qwen, fun, doubao
 
     public var id: Self { self }
+    public var maximumListenSeconds: Int { self == .apple ? 55 : 120 }
     public var label: String {
         switch self {
         case .apple: "Apple 本机"
@@ -52,6 +53,32 @@ public struct WordList: Identifiable, Codable, Equatable {
     public init(name: String) { self.name = name }
 }
 
+public struct Vocabulary {
+    public static let maxWords = 100
+    public static let maxWordLength = 40
+    public let words: [String]
+    public let invalid: Int
+    public let overLimit: Int
+
+    fileprivate init(project: String, common: String) {
+        var seen = Set<String>()
+        var valid: [String] = []
+        var invalidCount = 0
+        for line in (project + "\n" + common).split(whereSeparator: \.isNewline) {
+            let word = line.trimmingCharacters(in: .whitespaces)
+            guard !word.isEmpty else { continue }
+            guard word.count <= Self.maxWordLength, word.rangeOfCharacter(from: .controlCharacters) == nil else {
+                invalidCount += 1
+                continue
+            }
+            if seen.insert(word).inserted { valid.append(word) }
+        }
+        words = Array(valid.prefix(Self.maxWords))
+        invalid = invalidCount
+        overLimit = max(0, valid.count - Self.maxWords)
+    }
+}
+
 public struct Preferences: Codable, Equatable {
     public var provider = Provider.apple
     public var appleLanguage = AppleLanguage.chinese
@@ -68,12 +95,11 @@ public struct Preferences: Codable, Equatable {
 
     public init() {}
 
+    public var selectedList: WordList? { lists.first { $0.id == activeList } }
+
+    public var vocabulary: Vocabulary { Vocabulary(project: selectedList?.words ?? "", common: words) }
+
     public func snapshot(key: () throws -> String?) throws -> RecognitionConfiguration {
-        let list = lists.first { $0.id == activeList }
-        var seen = Set<String>()
-        let hotwords = ((list?.words ?? "") + "\n" + words).split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && $0.count <= 40 && seen.insert($0).inserted }
         let backend: Backend
         if provider == .apple {
             backend = .apple(appleLanguage)
@@ -85,18 +111,27 @@ public struct Preferences: Codable, Equatable {
                 backend = .doubao(key: secret, resource: doubaoResource)
             } else {
                 let id = workspace.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                guard id.range(of: "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
-                               options: .regularExpression) != nil,
-                      let url = URL(string: "wss://\(id).\(region.rawValue).maas.aliyuncs.com/api-ws/v1/inference") else {
-                    throw VoiceError("请填写百炼业务空间 ID 和对应地域。")
+                let host: String
+                if id.isEmpty || id == "default" {
+                    guard region == .beijing else { throw VoiceError("新加坡地域需要填写百炼业务空间 ID。") }
+                    host = "dashscope.aliyuncs.com"
+                } else {
+                    guard id.range(of: "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+                                   options: .regularExpression) != nil else {
+                        throw VoiceError("请填写有效的百炼业务空间 ID。")
+                    }
+                    host = "\(id).\(region.rawValue).maas.aliyuncs.com"
+                }
+                guard let url = URL(string: "wss://\(host)/api-ws/v1/inference") else {
+                    throw VoiceError("百炼接口地址无效。")
                 }
                 backend = provider == .qwen
                     ? .qwen(url: url, key: secret, polish: polish)
-                    : .fun(url: url, key: secret, vocabularyID: list?.funVocabularyID
+                    : .fun(url: url, key: secret, vocabularyID: selectedList?.funVocabularyID
                         .trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
             }
         }
-        return RecognitionConfiguration(backend: backend, hotwords: Array(hotwords.prefix(100)),
+        return RecognitionConfiguration(backend: backend, hotwords: vocabulary.words,
                                         replacements: Replacements(rules))
     }
 }
@@ -137,7 +172,13 @@ public struct Replacements {
         }
         let literals = rules.keys.sorted {
             $0.utf16.count == $1.utf16.count ? $0 < $1 : $0.utf16.count > $1.utf16.count
-        }.map { NSRegularExpression.escapedPattern(for: $0) }
+        }.map { rule in
+            let word = "[\\p{Latin}0-9_]"
+            let first = rule.prefix(1).range(of: "^" + word, options: .regularExpression) != nil
+            let last = rule.suffix(1).range(of: "^" + word, options: .regularExpression) != nil
+            return (first ? "(?<!\(word))" : "") + NSRegularExpression.escapedPattern(for: rule)
+                + (last ? "(?!\(word))" : "")
+        }
         values = rules
         expression = literals.isEmpty ? nil : try? NSRegularExpression(pattern: literals.joined(separator: "|"))
     }

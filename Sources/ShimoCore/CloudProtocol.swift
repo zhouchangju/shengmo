@@ -15,6 +15,8 @@ public struct CloudProtocol {
     private var sentences: [Int: Sentence] = [:]
     private var doubaoText = ""
     private var lastSequence: Int64 = 0
+    private var audioSequence: Int32 = 2
+    private var acknowledged = false
     private var finished = false
 
     public init(config: RecognitionConfiguration, taskID: UUID) {
@@ -23,7 +25,7 @@ public struct CloudProtocol {
     }
 
     public var chunkBytes: Int { config.backend.provider == .doubao ? 6_400 : 3_200 }
-    public var readyAfterStart: Bool { config.backend.provider == .doubao }
+    public var reservesFinalAudio: Bool { config.backend.provider == .doubao }
 
     public func request() throws -> URLRequest {
         var request: URLRequest
@@ -81,7 +83,7 @@ public struct CloudProtocol {
                 "audio": ["format": "pcm", "codec": "raw", "rate": 16_000, "bits": 16, "channel": 1],
                 "request": recognition
             ])
-            return .binary(Self.volcFrame(kind: 1, flags: 0, serialization: 1, payload: body))
+            return try doubaoRequest(kind: 1, sequence: 1, payload: body)
         case .apple:
             throw VoiceError("本机识别不使用网络接口。")
         }
@@ -91,19 +93,21 @@ public struct CloudProtocol {
         ])
     }
 
-    public func audio(_ pcm: Data) -> CloudFrame {
+    public mutating func audio(_ pcm: Data) throws -> CloudFrame {
         if config.backend.provider == .doubao {
-            return .binary(Self.volcFrame(kind: 2, flags: 0, serialization: 0, payload: pcm))
+            let frame = try doubaoRequest(kind: 2, sequence: audioSequence, payload: pcm)
+            audioSequence += 1
+            return frame
         }
         return .binary(pcm)
     }
 
     public func finish(tail: Data) throws -> [CloudFrame] {
         if config.backend.provider == .doubao {
-            return [.binary(Self.volcFrame(kind: 2, flags: 2, serialization: 0, payload: tail))]
+            return [try doubaoRequest(kind: 2, sequence: -audioSequence, payload: tail)]
         }
         let command = try aliCommand("finish-task", payload: ["input": [:] as [String: String]])
-        return tail.isEmpty ? [command] : [audio(tail), command]
+        return tail.isEmpty ? [command] : [.binary(tail), command]
     }
 
     public mutating func receive(_ frame: CloudFrame) throws -> [CloudUpdate] {
@@ -129,11 +133,9 @@ public struct CloudProtocol {
         ]))
     }
 
-    private struct Sentence: Decodable {
-        let sentence_id: Int
+    private struct Sentence {
         let text: String
-        let sentence_end: Bool?
-        let heartbeat: Bool?
+        let ended: Bool
     }
 
     private struct AliMessage: Decodable {
@@ -143,7 +145,17 @@ public struct CloudProtocol {
             let error_code: String?
         }
         struct Payload: Decodable {
-            struct Output: Decodable { let sentence: Sentence? }
+            struct Output: Decodable {
+                struct WireSentence: Decodable {
+                    let sentence_id: Int?
+                    let begin_time: Int?
+                    let end_time: Int?
+                    let text: String?
+                    let sentence_end: Bool?
+                    let heartbeat: Bool?
+                }
+                let sentence: WireSentence?
+            }
             let output: Output?
         }
         let header: Header
@@ -158,9 +170,13 @@ public struct CloudProtocol {
             return [.ready]
         case "result-generated":
             guard let sentence = message.payload?.output?.sentence, sentence.heartbeat != true,
-                  sentence.sentence_id > 0, sentences[sentence.sentence_id]?.sentence_end != true,
-                  !sentence.text.isEmpty || sentence.sentence_end == true else { return [] }
-            sentences[sentence.sentence_id] = sentence
+                  let id = sentence.sentence_id ?? sentence.begin_time, id >= 0 else { return [] }
+            let previous = sentences[id]
+            guard previous?.ended != true else { return [] }
+            let ended = sentence.sentence_end ?? (sentence.end_time != nil)
+            guard let text = sentence.text ?? previous?.text, !text.isEmpty || ended else { return [] }
+            sentences[id] = Sentence(text: text, ended: ended)
+            guard text != previous?.text else { return [] }
             return [.recognition(.text(aliText()))]
         case "task-finished":
             finished = true
@@ -190,59 +206,80 @@ public struct CloudProtocol {
         return result
     }
 
-    private static func volcFrame(kind: UInt8, flags: UInt8, serialization: UInt8, payload: Data) -> Data {
-        var frame = Data([0x11, kind << 4 | flags, serialization << 4, 0])
-        var length = UInt32(payload.count).bigEndian
-        withUnsafeBytes(of: &length) { frame.append(contentsOf: $0) }
+    private func doubaoRequest(kind: UInt8, sequence: Int32, payload body: Data) throws -> CloudFrame {
+        let payload = try Gzip.encode(body)
+        let flags: UInt8 = sequence < 0 ? 3 : 1
+        var frame = Data([0x11, kind << 4 | flags, 0x11, 0])
+        for var word in [UInt32(bitPattern: sequence).bigEndian, UInt32(payload.count).bigEndian] {
+            withUnsafeBytes(of: &word) { frame.append(contentsOf: $0) }
+        }
         frame.append(payload)
-        return frame
+        return .binary(frame)
     }
 
     private struct DoubaoMessage: Decodable {
-        struct Result: Decodable { let text: String? }
+        struct Result: Decodable {
+            struct Utterance: Decodable { let text: String? }
+            let text: String?
+            let utterances: [Utterance]?
+        }
         let result: Result?
     }
 
     private mutating func receiveDoubao(_ bytes: Data) throws -> [CloudUpdate] {
         let error = VoiceError("豆包返回了无效的语音协议帧。")
-        guard bytes.count >= 8 else { throw error }
+        guard (8...Gzip.limit).contains(bytes.count) else { throw error }
         let frame = Array(bytes)
         let headerBytes = Int(frame[0] & 0x0f) * 4
         let kind = frame[1] >> 4
         let flags = frame[1] & 0x0f
-        guard frame[0] >> 4 == 1, headerBytes >= 4, headerBytes <= frame.count - 4 else { throw error }
+        let serialization = frame[2] >> 4
+        let compression = frame[2] & 0x0f
+        guard frame[0] >> 4 == 1, headerBytes >= 4, headerBytes <= frame.count - 4,
+              kind == 9 || kind == 15, flags <= 7, serialization <= 1, compression <= 1 else { throw error }
         var index = headerBytes
         func word() throws -> UInt32 {
             guard index <= frame.count - 4 else { throw error }
             defer { index += 4 }
             return frame[index..<index + 4].reduce(0) { ($0 << 8) | UInt32($1) }
         }
-        if kind == 15 {
-            let code = try word()
-            let length = try word()
-            guard Int(length) == frame.count - index else { throw error }
-            finished = true
-            return [.recognition(.failed("豆包识别失败（\(code)）。请核对语音服务和计费资源。"))]
-        }
-        guard kind == 9, flags <= 3, frame[2] == 0x10 else { throw error }
         let last = flags & 2 != 0
+        var order: Int64?
         if flags & 1 != 0 {
             let sequence = Int64(Int32(bitPattern: try word()))
             guard last ? sequence < 0 : sequence > 0 else { throw error }
-            let order = abs(sequence)
-            if order < lastSequence || (!last && order == lastSequence) { return [] }
-            lastSequence = order
+            order = abs(sequence)
         }
+        if flags & 4 != 0 { _ = try word() }
+        let errorCode = kind == 15 ? try word() : nil
         let length = try word()
         guard Int(length) == frame.count - index else { throw error }
-        if length > 0 {
-            let response = try JSONDecoder().decode(DoubaoMessage.self, from: Data(frame[index...]))
-            if let text = response.result?.text { doubaoText = text }
+        if errorCode == nil, let order, order < lastSequence || (!last && order == lastSequence) { return [] }
+        let body = Data(frame[index...])
+        let payload = compression == 1 && !body.isEmpty ? try Gzip.decode(body) : body
+        if let errorCode {
+            finished = true
+            return [.recognition(.failed("豆包识别失败（\(errorCode)）。请核对语音服务和计费资源。"))]
         }
+        let previousText = doubaoText
+        if !payload.isEmpty {
+            guard serialization == 1 else { throw error }
+            let response = try JSONDecoder().decode(DoubaoMessage.self, from: payload)
+            if let text = response.result?.text, !text.isEmpty {
+                doubaoText = text
+            } else if let utterances = response.result?.utterances {
+                let text = utterances.compactMap(\.text).joined()
+                if !text.isEmpty { doubaoText = text }
+            }
+        }
+        if let order { lastSequence = order }
         if last {
             finished = true
             return [.recognition(.completed(doubaoText))]
         }
-        return doubaoText.isEmpty ? [] : [.recognition(.text(doubaoText))]
+        var updates: [CloudUpdate] = acknowledged ? [] : [.ready]
+        acknowledged = true
+        if doubaoText != previousText { updates.append(.recognition(.text(doubaoText))) }
+        return updates
     }
 }

@@ -35,6 +35,8 @@ struct SettingsView: View {
     @State private var key = ""
     @State private var keyStatus = ""
     @State private var projectsExpanded = false
+    @State private var confirmKeyDeletion = false
+    @State private var confirmListDeletion = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -54,6 +56,7 @@ struct SettingsView: View {
                 ForEach(SettingsPage.allCases) { item in
                     Button {
                         if page == .trial { runtime.cancel() }
+                        if page == .recognition, item != .recognition { clearKeyDraft() }
                         page = item
                     } label: {
                         Label(item.title, systemImage: item.symbol)
@@ -96,6 +99,10 @@ struct SettingsView: View {
             .background(Color(nsColor: .windowBackgroundColor))
         }
         .frame(minWidth: 700, minHeight: 540)
+        .onChange(of: model.preferences.provider) { _ in clearKeyDraft() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
+            if let window = notification.object as? NSWindow, runtime.isSettingsWindow(window) { clearKeyDraft() }
+        }
     }
 
     private var setup: some View {
@@ -111,6 +118,7 @@ struct SettingsView: View {
                 Divider()
                 shortcutRow("连续听写", mode: .toggle, shortcut: model.preferences.toggle)
                 caption("按住说话键，松开即可定稿。连续听写键按第一次开始，按第二次定稿。Esc 取消。")
+                caption("每次连续听写最长为 Apple 本机 55 秒、云端 120 秒。达到时限时停止录音并定稿。")
                 if !model.shortcutStatus.isEmpty { caption(model.shortcutStatus) }
                 Button("恢复默认快捷键") { runtime.resetShortcuts() }.buttonStyle(.link)
             }
@@ -125,16 +133,17 @@ struct SettingsView: View {
     }
 
     private var recognition: some View {
-        Group {
+        let provider = model.preferences.provider
+        let isDoubao = provider == .doubao
+        let management = URL(string: isDoubao
+            ? "https://console.volcengine.com/speech/new/setting/apikeys"
+            : "https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key")!
+        return Group {
             card("当前引擎") {
                 Picker("识别引擎", selection: $model.preferences.provider) {
                     ForEach(Provider.allCases) { provider in Text(provider.label).tag(provider) }
                 }
-                .onChange(of: model.preferences.provider) { _ in
-                    key = ""
-                    keyStatus = ""
-                }
-                if model.preferences.provider == .apple {
+                if provider == .apple {
                     Picker("语言", selection: $model.preferences.appleLanguage) {
                         ForEach(AppleLanguage.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
@@ -143,20 +152,23 @@ struct SettingsView: View {
                     caption("选用此引擎后，每次听写的音频与启用词表提示会发送给该服务，可能按量计费。应用只保留本机汇总用量。")
                 }
             }
-            if model.preferences.provider != .apple {
+            if provider != .apple {
                 card("云服务配置") {
-                    if model.preferences.provider == .doubao {
+                    if isDoubao {
                         Picker("计费资源", selection: $model.preferences.doubaoResource) {
                             Text("小时版").tag(DoubaoResource.duration)
                             Text("并发版").tag(DoubaoResource.concurrent)
                         }
                         caption("使用豆包语音新版控制台的 API Key 和流式语音识别 2.0 对应资源。")
                     } else {
-                        TextField("业务空间 ID", text: $model.preferences.workspace, prompt: Text("例如 llm-0123456789"))
                         Picker("地域", selection: $model.preferences.region) {
                             ForEach(AliRegion.allCases, id: \.self) { Text($0.label).tag($0) }
                         }
-                        if model.preferences.provider == .qwen {
+                        field("业务空间 ID") {
+                            TextField("业务空间 ID", text: $model.preferences.workspace, prompt: Text("例如 llm-0123456789"))
+                        }
+                        caption("北京默认空间可留空或填写 default。专属空间和新加坡地域请填写业务空间 ID。")
+                        if provider == .qwen {
                             Toggle("开启千问润色", isOn: $model.preferences.polish)
                             caption("润色会去除语气词，并可能改写表达。")
                         } else {
@@ -164,10 +176,21 @@ struct SettingsView: View {
                         }
                     }
                     Divider()
-                    SecureField("API Key", text: $key, prompt: Text("输入新密钥"))
+                    field("API Key") {
+                        SecureField("API Key", text: $key, prompt: Text("输入新密钥"))
+                    }
+                    if !isDoubao { caption("千问与 Fun-ASR 共用此密钥。请使用所选地域和业务空间的密钥。") }
+                    Link(isDoubao ? "管理豆包 API Key" : "管理百炼北京 API Key", destination: management)
                     HStack {
-                        Button("保存至钥匙串") { updateKey(removing: false) }.disabled(key.isEmpty)
-                        Button("删除已存密钥") { updateKey(removing: true) }
+                        Button("保存至钥匙串") { updateKey(provider, removing: false) }.disabled(key.isEmpty)
+                        Button("删除已存密钥") { confirmKeyDeletion = true }
+                            .alert("删除\(isDoubao ? "豆包" : "百炼")的 API Key？", isPresented: $confirmKeyDeletion) {
+                                Button("取消", role: .cancel) {}
+                                Button("删除密钥", role: .destructive) { updateKey(provider, removing: true) }
+                            } message: {
+                                Text(isDoubao ? "再次使用豆包听写时需要重新保存密钥。"
+                                     : "千问和 Fun-ASR 共用此密钥。删除后，两种引擎都需要重新保存密钥。")
+                            }
                     }
                     if !keyStatus.isEmpty { caption(keyStatus) }
                 }
@@ -176,9 +199,16 @@ struct SettingsView: View {
     }
 
     private var wordPreferences: some View {
-        Group {
+        let vocabulary = model.preferences.vocabulary
+        return Group {
             card("常用词") {
                 caption("每行一个人名、术语或短语。选中的项目词优先，随后加入常用词。")
+                caption("合并去重后最多使用 \(Vocabulary.maxWords) 项。每项最多 \(Vocabulary.maxWordLength) 个字符，含控制字符的词条会被跳过。")
+                if vocabulary.invalid > 0 || vocabulary.overLimit > 0 {
+                    Label("已跳过 \(vocabulary.invalid) 个无效词条和 \(vocabulary.overLimit) 个超额词条。",
+                          systemImage: "exclamationmark.circle")
+                        .font(.callout).foregroundStyle(.orange)
+                }
                 editor($model.preferences.words, label: "常用词", height: 92)
             }
             card("项目词表") {
@@ -189,8 +219,12 @@ struct SettingsView: View {
                 if let index = model.preferences.lists.firstIndex(where: { $0.id == model.preferences.activeList }) {
                     DisclosureGroup("编辑当前项目", isExpanded: $projectsExpanded) {
                         VStack(alignment: .leading, spacing: 9) {
-                            TextField("词表名称", text: $model.preferences.lists[index].name)
-                            TextField("Fun-ASR vocabulary_id", text: $model.preferences.lists[index].funVocabularyID)
+                            field("词表名称") {
+                                TextField("词表名称", text: $model.preferences.lists[index].name)
+                            }
+                            field("Fun-ASR vocabulary_id") {
+                                TextField("Fun-ASR vocabulary_id", text: $model.preferences.lists[index].funVocabularyID)
+                            }
                             editor($model.preferences.lists[index].words, label: "项目词汇", height: 92)
                         }.padding(.top, 8)
                     }
@@ -206,6 +240,20 @@ struct SettingsView: View {
                     }
                     Button("取消项目选择") { model.preferences.activeList = nil }
                         .disabled(model.preferences.activeList == nil)
+                    Button("删除所选词表") { confirmListDeletion = true }
+                        .disabled(model.preferences.selectedList == nil)
+                        .alert("删除所选项目词表？", isPresented: $confirmListDeletion,
+                               presenting: model.preferences.selectedList) { list in
+                            Button("取消", role: .cancel) {}
+                            Button("删除词表", role: .destructive) {
+                                var preferences = model.preferences
+                                preferences.lists.removeAll { $0.id == list.id }
+                                if preferences.activeList == list.id { preferences.activeList = nil }
+                                model.preferences = preferences
+                            }
+                        } message: { list in
+                            Text("将删除「\(list.name.isEmpty ? "未命名项目" : list.name)」的词汇和配置。")
+                        }
                 }
             }
             card("精确替换") {
@@ -217,7 +265,13 @@ struct SettingsView: View {
 
     private var trial: some View {
         card("试用输入框") {
-            caption("点进输入框后按快捷键，或使用下方按钮。试用使用当前引擎与词表，内容在关闭进程后清除。")
+            let preferences = model.preferences
+            let listName = preferences.selectedList.map { $0.name.isEmpty ? "未命名项目" : $0.name }
+            LabeledContent("识别引擎", value: preferences.provider.label)
+            LabeledContent("当前词表", value: listName.map { "\($0)与常用词" } ?? "仅常用词")
+            LabeledContent("按住说话", value: preferences.hold.label)
+            LabeledContent("连续听写", value: preferences.toggle.label)
+            caption("点进输入框后按快捷键，或用下方按钮。单次最多 \(preferences.provider.maximumListenSeconds) 秒，Esc 取消。")
             TrialEditor(runtime: runtime)
                 .frame(minHeight: 200)
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.secondary.opacity(0.3)))
@@ -268,6 +322,13 @@ struct SettingsView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    private func field<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+            content().labelsHidden()
+        }
+    }
+
     private func shortcutRow(_ title: String, mode: VoiceAppModel.Mode, shortcut: Hotkey) -> some View {
         HStack {
             Text(title)
@@ -291,10 +352,16 @@ struct SettingsView: View {
         }
     }
 
-    private func updateKey(removing: Bool) {
+    private func clearKeyDraft() {
+        key = ""
+        keyStatus = ""
+        confirmKeyDeletion = false
+    }
+
+    private func updateKey(_ provider: Provider, removing: Bool) {
         do {
-            if removing { try Secrets.remove(model.preferences.provider) }
-            else { try Secrets.write(model.preferences.provider, key: key) }
+            if removing { try Secrets.remove(provider) }
+            else { try Secrets.write(provider, key: key) }
             key = ""
             keyStatus = removing ? "已删除密钥。" : "已保存至钥匙串。"
         } catch {

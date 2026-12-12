@@ -4,7 +4,7 @@
 
 ## 构建与安装
 
-在 macOS 13 或更新版本上准备 Swift 5.10 或更新版本。构建使用系统框架，生成当前 Mac 架构的应用，并做本机 ad hoc 签名。
+在 macOS 13 或更新版本上准备 Swift 5.10 或更新版本。构建使用系统框架和 macOS SDK 提供的 zlib，生成当前 Mac 架构的应用，并做本机 ad hoc 签名。
 
 ```bash
 ./scripts/build.sh
@@ -39,13 +39,17 @@
 | 引擎 | 设置 |
 | --- | --- |
 | Apple 本机 | 默认选普通话 `zh-CN`，英语可选 `en-US`。所选语言需支持 Apple 本机识别。 |
-| 千问语音 | 选择地域，填写百炼业务空间 ID 和该地域的 API Key。使用 `qwen-audio-3.1-asr-flash-message`。应用启用中间结果与即时热词，润色默认关闭。 |
-| Fun-ASR | 选择地域，填写百炼业务空间 ID 和该地域的 API Key。使用 `fun-asr-realtime`。项目可选填百炼控制台创建的 `vocabulary_id`。项目词和常用词作为领域上下文。 |
+| 千问语音 | 选择地域并保存对应 API Key。北京默认业务空间可留空或填 `default`。专属业务空间和新加坡地域需要填写 ID。使用 `qwen-audio-3.1-asr-flash-message`，提供中间结果与即时热词，润色默认关闭。 |
+| Fun-ASR | 与千问共用 API Key、地域和业务空间设置。使用 `fun-asr-realtime`。项目可选填百炼控制台创建的 `vocabulary_id`。项目词和常用词作为领域上下文。 |
 | 豆包语音 2.0 | 填写新版豆包语音控制台的 API Key。选择已开通的小时版或并发版资源。应用使用优化双向流式接口和直传热词。 |
 
-使用 **保存至钥匙串** 保存各引擎密钥。启用云识别时，所选服务接收音频和配置的词汇提示，服务商可能按量计费。Apple 本机识别要求在设备端处理。应用只持久化设置、用户手写词表及本机汇总指标。音频和听写结果留在会话内存，未读取窗口历史或发送输入框中的原文。应用更新后，macOS 可能会重新请求权限。[Apple 本机识别](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition)、[千问 WebSocket](https://help.aliyun.com/zh/model-studio/qwen-asr-message-websocket-api)、[Fun-ASR WebSocket](https://help.aliyun.com/zh/model-studio/fun-asr-realtime-websocket-api)、[豆包流式识别 2.0 接入必读](https://docs.volcengine.com/docs/doubao-voice/access-must-read-1-1?lang=zh)、[豆包二进制传输协议](https://docs.volcengine.com/docs/doubao-voice/large-model-streaming-automatic-speech-recognition-api-1?lang=zh)
+使用 **保存至钥匙串** 保存服务密钥。千问和 Fun-ASR 共用一份百炼密钥，豆包使用独立密钥。删除时需确认。若初版曾分别保存两个百炼密钥，声墨优先使用原千问密钥，仅在它缺失时读原 Fun-ASR 密钥。可在设置中重新保存要使用的密钥。[管理百炼北京 API Key](https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key)、[管理豆包 API Key](https://console.volcengine.com/speech/new/setting/apikeys)
 
-在 **词表与替换** 中逐行添加常用词，也可以新建并手动启用一份项目词表。逐行填写替换规则，例 `声莫 => 声墨`。规则区分大小写，重叠时优先匹配较长内容。替换结果不会再次套用规则。
+选用云引擎并开始听写时，所选服务接收音频和配置的词汇提示，服务商可能按量计费。Apple 本机识别要求在设备端处理。应用只持久化设置、用户手写词表及本机汇总指标。音频和听写结果留在会话内存，未读取窗口历史或发送输入框中的原文。应用更新后，macOS 可能会重新请求权限。[Apple 本机识别](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition)、[千问 WebSocket](https://help.aliyun.com/zh/model-studio/qwen-asr-message-websocket-api)、[Fun-ASR WebSocket](https://help.aliyun.com/zh/model-studio/fun-asr-realtime-websocket-api)、[豆包流式识别 2.0 接入必读](https://docs.volcengine.com/docs/doubao-voice/access-must-read-1-1?lang=zh)、[豆包二进制传输协议](https://docs.volcengine.com/docs/doubao-voice/large-model-streaming-automatic-speech-recognition-api-1?lang=zh)
+
+在 **词表与替换** 中逐行添加常用词，也可以新建并手动启用一份项目词表。项目词优先，去重后最多使用 100 项。每项最多 40 个字符，含控制字符的词条会被跳过。可从此页删除所选项目词表，删除需要确认。**输入试用** 显示当前引擎、词表和快捷键。
+
+逐行填写替换规则，例如 `game have action => GitHub Actions`。规则区分大小写，较长的匹配优先，替换结果只处理一遍。英文词可以紧邻中文匹配，但不能命中另一个英文单词的内部。
 
 ## 自检、更新和卸载
 

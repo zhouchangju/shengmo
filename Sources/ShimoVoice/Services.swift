@@ -5,6 +5,8 @@ import ShimoCore
 import Speech
 
 enum Secrets {
+    private static func account(_ provider: Provider) -> Provider { provider == .fun ? .qwen : provider }
+
     private static func query(_ provider: Provider) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: applicationID,
@@ -12,6 +14,12 @@ enum Secrets {
     }
 
     static func read(_ provider: Provider) throws -> String? {
+        let shared = try readAccount(account(provider))
+        if provider == .qwen || provider == .fun { return try shared ?? readAccount(.fun) }
+        return shared
+    }
+
+    private static func readAccount(_ provider: Provider) throws -> String? {
         var attributes = query(provider)
         attributes[kSecReturnData as String] = true
         attributes[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -30,7 +38,7 @@ enum Secrets {
         guard !value.isEmpty, value.utf8.count < 2048, !value.contains(where: \.isWhitespace) else {
             throw VoiceError("请输入有效的 API Key。")
         }
-        var attributes = query(provider)
+        var attributes = query(account(provider))
         let update = [kSecValueData as String: Data(value.utf8)]
         var status = SecItemUpdate(attributes as CFDictionary, update as CFDictionary)
         if status == errSecItemNotFound {
@@ -41,6 +49,12 @@ enum Secrets {
     }
 
     static func remove(_ provider: Provider) throws {
+        let shared = account(provider)
+        if shared == .qwen { try removeAccount(.fun) }
+        try removeAccount(shared)
+    }
+
+    private static func removeAccount(_ provider: Provider) throws {
         let status = SecItemDelete(query(provider) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw VoiceError("钥匙串删除失败（\(status)）。")
@@ -174,21 +188,18 @@ final class VoiceAppModel: ObservableObject {
             guard let inbox = job?.inbox else { return }
             let emit: (RecognitionEvent) -> Void = { [weak self] event in self?.session.receive(event, id: id) }
             let driver: RecognitionDriver
-            let limit: Double
             switch config.backend {
             case .apple(let language):
                 driver = try AppleDriver(language: language, hotwords: config.hotwords, inbox: inbox, emit: emit)
-                limit = 55
             default:
                 driver = try CloudDriver(config: config, id: id, inbox: inbox, emit: emit)
-                limit = 120
             }
             let microphone = Microphone(inbox: inbox)
             job?.microphone = microphone
             job?.driver = driver
             try microphone.start()
             try driver.start()
-            job?.deadline = ProcessInfo.processInfo.systemUptime + limit
+            job?.deadline = ProcessInfo.processInfo.systemUptime + Double(config.backend.provider.maximumListenSeconds)
             session.listening(id)
         } catch {
             session.receive(.failed(error.localizedDescription), id: id)

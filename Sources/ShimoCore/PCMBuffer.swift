@@ -50,13 +50,15 @@ public final class PCMBuffer: @unchecked Sendable {
         public let closed: Bool
         public let overflowed: Bool
         public let received: Int
+        public let pendingBytes: Int
         public let captureFailed: Bool
     }
 
     public var status: Status {
         lock.lock()
         defer { lock.unlock() }
-        return Status(closed: closed, overflowed: overflowed, received: received, captureFailed: captureFailed)
+        return Status(closed: closed, overflowed: overflowed, received: received,
+                      pendingBytes: bytes.count, captureFailed: captureFailed)
     }
 
     public func take(chunk: Int, reserving reserve: Int = 0) -> Data? {

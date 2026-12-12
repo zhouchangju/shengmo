@@ -88,6 +88,20 @@ enum SelfCheck {
         try check(view.string == "原始选区" && !view.hasMarkedText() && session.phase == .idle,
                   "识别失败时回滚预编辑")
 
+        var preferences = Preferences()
+        preferences.rules = "game have action => GitHub Actions"
+        let corrections = try preferences.snapshot { throw VoiceError("离线自检触及密钥") }
+        view.string = ""
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        let correction = try session.begin(target: target, config: corrections)
+        session.listening(correction)
+        let original = "请帮我检查一下game have action的配置，不要推送"
+        session.receive(.text(original), id: correction)
+        session.stop(correction)
+        session.receive(.completed(original), id: correction)
+        try check(view.string == "请帮我检查一下GitHub Actions的配置，不要推送" && !view.hasMarkedText(),
+                  "真实输入框定稿时只应用用户指定的英文纠错", details: view.string)
+
         view.setMarkedText("pin", selectedRange: NSRange(location: 3, length: 0),
                            replacementRange: NSRange(location: NSNotFound, length: 0))
         let refused = (try? session.begin(target: target, config: config)) == nil
