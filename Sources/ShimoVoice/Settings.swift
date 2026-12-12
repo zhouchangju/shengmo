@@ -107,7 +107,14 @@ struct SettingsView: View {
                 }
             }
         }
-        .background(palette.windowFill)
+        .background {
+            if reduceTransparency || palette.increasedContrast {
+                palette.windowFill
+            } else {
+                DesktopMaterial().allowsHitTesting(false)
+                palette.windowFill.opacity(palette.dark ? 0.78 : 0.68)
+            }
+        }
         .ignoresSafeArea()
         .foregroundStyle(palette.text)
         .tint(palette.ink)
@@ -124,6 +131,13 @@ struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshPermissions()
         }
+    }
+
+    private var permissionNotice: String? {
+        guard model.phase == .idle else { return nil }
+        if microphoneAccess != .authorized { return "需允许麦克风" }
+        if model.preferences.provider == .apple && speechAccess != .authorized { return "需允许语音识别" }
+        return nil
     }
 
     private var sidebar: some View {
@@ -162,15 +176,15 @@ struct SettingsView: View {
             }
             Spacer(minLength: 12)
             HStack(alignment: .top, spacing: 9) {
-                Circle().fill(model.phase == .idle ? palette.ready : palette.ink)
+                Circle().fill(permissionNotice != nil ? palette.notice : model.phase == .idle ? palette.ready : palette.ink)
                     .frame(width: 8, height: 8)
                     .padding(.top, 4)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(page == .trial ? model.phase.caption : model.status)
+                    Text(permissionNotice ?? (page == .trial ? model.phase.caption : model.status))
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(2)
-                        .help(model.status)
+                        .help(permissionNotice == nil ? model.status : "在「快捷键与权限」中管理权限")
                     Text(model.preferences.provider.shortTitle).font(.system(size: 12))
                         .foregroundStyle(palette.text.opacity(0.85)).lineLimit(1)
                 }
@@ -188,8 +202,8 @@ struct SettingsView: View {
                 if reduceTransparency || contrast == .increased {
                     palette.sidebarFill
                 } else {
-                    DesktopMaterial()
-                    palette.sidebarFill.opacity(palette.dark ? 0.78 : 0.72)
+                    Rectangle().fill(.thinMaterial)
+                    palette.sidebarFill.opacity(palette.dark ? 0.76 : 0.64)
                 }
                 RoundedRectangle(cornerRadius: 21)
                     .strokeBorder(LinearGradient(colors: [.clear, .white.opacity(palette.dark ? 0.10 : 0.50), .clear],
@@ -379,7 +393,7 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(maxWidth: 260)
+                .fixedSize()
                 TimelineView(.everyMinute) { context in
                     Grid(alignment: .leading, horizontalSpacing: 19, verticalSpacing: 14) {
                         GridRow {

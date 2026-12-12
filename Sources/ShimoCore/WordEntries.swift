@@ -1,6 +1,5 @@
 import Foundation
 
-/// Edits one line at a time without reserializing the rest of the saved text.
 public struct WordEntries {
     public struct Entry: Identifiable {
         public let line: Int

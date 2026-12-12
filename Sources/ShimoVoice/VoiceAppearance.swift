@@ -52,8 +52,8 @@ struct InkPalette {
 struct DesktopMaterial: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
-        view.material = .sidebar
-        view.blendingMode = .withinWindow
+        view.material = .underWindowBackground
+        view.blendingMode = .behindWindow
         view.state = .active
         return view
     }
