@@ -30,7 +30,8 @@ private final class Composition {
         guard target.isCurrent, Self.valid(selection) else {
             throw VoiceError("请先将光标放在可编辑的输入框内。")
         }
-        guard target.marked.location == NSNotFound || target.marked.length == 0 else {
+        let marked = target.marked
+        guard marked.location == NSNotFound || marked.length == 0 else {
             throw VoiceError("请先确认或取消当前输入法的组字。")
         }
         if selection.length == 0 {
@@ -56,33 +57,40 @@ private final class Composition {
         return expected
     }
 
-    var valid: Bool {
-        guard target.isCurrent else { return false }
+    private var replacement: NSRange? {
+        guard target.isCurrent else { return nil }
         if draft != nil {
-            guard let ownMark else { return false }
-            return target.selection == NSRange(location: NSMaxRange(ownMark), length: 0)
+            guard let ownMark,
+                  target.selection == NSRange(location: NSMaxRange(ownMark), length: 0),
+                  target.isCurrent else { return nil }
+            return ownMark
         }
-        return target.selection == originalRange
-            && (target.marked.location == NSNotFound || target.marked.length == 0)
-            && (originalRange.length == 0 || target.substring(in: originalRange)?.isEqual(to: original) == true)
+        let marked = target.marked
+        guard marked.location == NSNotFound || marked.length == 0,
+              originalRange.length == 0 || target.substring(in: originalRange)?.isEqual(to: original) == true,
+              target.selection == originalRange, target.isCurrent else { return nil }
+        return Self.automatic
     }
 
+    var valid: Bool { replacement != nil }
+
     func update(_ text: String) -> Bool {
-        guard valid else { return false }
-        if text == draft { return true }
-        if text.isEmpty {
+        guard let range = replacement else { return false }
+        if text.isEmpty && draft == nil { return true }
+        let next = text.isEmpty ? original.string : text
+        if next == draft { return true }
+        if next.isEmpty {
             restore()
             return valid
         }
-        let range = ownMark ?? Self.automatic
-        draft = text
-        target.mark(text, selected: NSRange(location: text.utf16.count, length: 0), replacing: range)
+        draft = next
+        target.mark(next, selected: NSRange(location: next.utf16.count, length: 0), replacing: range)
         return valid
     }
 
     func commit(_ text: String) -> Bool {
-        guard valid else { return false }
-        target.insert(text, replacing: ownMark ?? Self.automatic)
+        guard let range = replacement else { return false }
+        target.insert(text, replacing: range)
         draft = nil
         return true
     }

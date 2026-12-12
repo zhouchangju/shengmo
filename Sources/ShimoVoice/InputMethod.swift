@@ -39,6 +39,11 @@ final class IMKTarget: TextTarget {
         defer { writing = false }
         client.insertText(text, replacementRange: replacing)
     }
+
+    func restore(_ text: NSAttributedString, replacing: NSRange, selection: NSRange) {
+        guard isCurrent, marked == replacing else { return }
+        insert(text, replacing: replacing)
+    }
 }
 
 @MainActor

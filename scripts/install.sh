@@ -46,4 +46,7 @@ if ! "$destination/Contents/MacOS/ShimoVoice" --register; then
   fi
   exit 1
 fi
-/usr/bin/open -a "$destination" --args --settings
+printf '已安装并注册 %s\n' "$destination"
+if ! /usr/bin/open "$destination" --args --settings; then
+  printf '自动打开设置失败。请从访达打开 %s，在菜单栏点击声墨波形。\n' "$destination" >&2
+fi

@@ -58,8 +58,11 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
             model.shortcutStatus = keys.configure(prefs)
         }.store(in: &subscriptions)
         model.$phase.sink { [weak self] phase in
-            self?.keys.watchEscape(phase != .idle)
-            self?.paintStatus(phase)
+            guard let self else { return }
+            if !keys.watchEscape(phase != .idle) {
+                model.shortcutStatus = "Esc 已被占用。请从声墨菜单取消听写。"
+            }
+            paintStatus(phase)
         }.store(in: &subscriptions)
         model.$status.sink { [weak self] status in
             self?.statusMenuItem?.title = status
@@ -98,6 +101,10 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func isSettingsWindow(_ window: NSWindow) -> Bool { settings === window }
+
+    func windowDidResignKey(_ notification: Notification) {
+        if recordingMonitor != nil { stopShortcutCapture() }
+    }
 
     private func currentTarget() -> TextTarget? {
         if NSApp.isActive, let trialView, trialView.window?.firstResponder === trialView {

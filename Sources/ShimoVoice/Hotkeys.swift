@@ -84,20 +84,21 @@ final class Hotkeys {
         return conflicts.isEmpty ? "" : "快捷键注册失败。请修改 " + conflicts.joined(separator: "、") + "。"
     }
 
-    func watchEscape(_ enabled: Bool) {
+    func watchEscape(_ enabled: Bool) -> Bool {
         if enabled, refs[3] == nil {
-            _ = install(Hotkey(code: 53, modifiers: 0), id: 3)
+            return install(Hotkey(code: 53, modifiers: 0), id: 3) == noErr
         } else if !enabled, let ref = refs.removeValue(forKey: 3) {
             UnregisterEventHotKey(ref)
             down.remove(3)
         }
+        return true
     }
 
     private func install(_ shortcut: Hotkey, id: UInt32) -> OSStatus {
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(shortcut.code, shortcut.modifiers,
                                          EventHotKeyID(signature: Self.signature, id: id),
-                                         GetApplicationEventTarget(), 0, &ref)
+                                         GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &ref)
         if let ref, status == noErr { refs[id] = ref }
         return status
     }
