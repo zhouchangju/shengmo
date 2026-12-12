@@ -14,7 +14,7 @@
 
 安装脚本将应用放到 `~/Library/Input Methods/ShimoVoice.app`，向系统登记键盘输入源，再打开声墨设置。用 `./scripts/install.sh --no-open` 可跳过打开设置。
 
-1. 在声墨设置的 **使用与快捷键** 中点 **打开键盘设置**。
+1. 在声墨设置的 **快捷键与权限** 中点 **打开键盘设置**。
 2. 在 macOS 的 **键盘 → 文本输入 → 编辑** 中点 **＋**。进入 **简体中文**，选择 **声墨**，点 **添加**。
 3. 回到声墨点 **刷新状态**，确认显示 **已启用**。**待命** 表示可以从豆包拼音等日常输入法直接按快捷键听写。
 
@@ -22,10 +22,10 @@
 
 ## 开始听写
 
-1. 在 **使用与快捷键 → 权限** 点 **授权麦克风**。使用 Apple 本机引擎时再点 **授权语音识别**。如果曾拒绝授权，同一按钮会打开对应系统设置。
-2. 要先试用，可在 **输入试用** 点 **开始听写**。
+1. 在 **快捷键与权限 → 权限** 的麦克风一行点 **授权**。使用 Apple 本机引擎时，还需授权语音识别。如果曾拒绝授权，可从对应行打开 **系统设置**。
+2. 要先试用，可在 **听写** 点 **开始听写**，也可以在试用框中打字。切页或关窗会取消框内正在进行的听写，已输入的草稿会留到应用退出。点 **复制** 才会写入剪贴板。点 **清空** 后可以用 **⌘Z** 撤销。
 3. 在目标应用的输入框里按住 **⌃⌥空格**，看到菜单栏麦克风图标后说话，松开定稿。连续听写用 **⌃⌥⇧空格**，按一次开始，再按一次定稿。
-4. 按 **Esc** 或从声墨菜单取消听写。可在 **使用与快捷键** 重录两种快捷键。
+4. 按 **Esc** 或从声墨菜单取消听写。可在 **快捷键与权限** 重录两种快捷键，或关闭外部听写浮窗。浮窗显示音量、录音时长和定稿进度，光标位置不可确认时会自动隐藏。
 
 从豆包或其他键盘启动听写时，声墨在当前输入框临时接管输入，完成后切回按键前的输入源。如果你中途选了其他键盘，声墨保留你的选择。试用框和已经手动选中声墨的场景可直接听写。
 
@@ -44,17 +44,17 @@
 | Fun-ASR | 与千问共用 API Key、地域和业务空间设置。使用 `fun-asr-realtime`。项目可选填百炼控制台创建的 `vocabulary_id`。项目词和常用词作为领域上下文。 |
 | 豆包语音 2.0 | 在[开通管理](https://console.volcengine.com/speech/new/setting/activate)启用流式语音识别 2.0，填写豆包语音控制台的 API Key。选择已开通的小时版或并发版。声墨开启双向流式和二遍识别，先显示中间结果，再用完整分句复核术语。 |
 
-使用 **保存至钥匙串** 保存服务密钥。千问和 Fun-ASR 共用一份百炼密钥，豆包使用独立密钥。删除时需确认。若初版曾分别保存两个百炼密钥，声墨优先使用原千问密钥，仅在它缺失时读原 Fun-ASR 密钥。可在设置中重新保存要使用的密钥。[管理百炼北京 API Key](https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key)、[管理豆包 API Key](https://console.volcengine.com/speech/new/setting/apikeys)
+选择云端引擎后，展开 **服务配置与密钥**，用 **保存至钥匙串** 保存密钥。千问和 Fun-ASR 共用一份百炼密钥，豆包使用独立密钥。删除时需确认。若初版曾分别保存两个百炼密钥，声墨优先使用原千问密钥，仅在它缺失时读原 Fun-ASR 密钥。可在设置中重新保存要使用的密钥。[管理百炼北京 API Key](https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key)、[管理豆包 API Key](https://console.volcengine.com/speech/new/setting/apikeys)
 
 选用云引擎并开始听写时，所选服务接收音频和配置的词汇提示，服务商可能按量计费。Apple 本机识别要求在设备端处理。应用只持久化设置、用户手写词表及本机汇总指标。音频和听写结果留在会话内存，未读取窗口历史或发送输入框中的原文。应用更新后，macOS 可能会重新请求权限。[Apple 本机识别](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition)、[千问 WebSocket](https://help.aliyun.com/zh/model-studio/qwen-asr-message-websocket-api)、[Fun-ASR WebSocket](https://help.aliyun.com/zh/model-studio/fun-asr-realtime-websocket-api)、[豆包流式识别 2.0 接入必读](https://docs.volcengine.com/docs/doubao-voice/access-must-read-1-1?lang=zh)、[豆包二进制传输协议](https://docs.volcengine.com/docs/doubao-voice/large-model-streaming-automatic-speech-recognition-api-1?lang=zh)
 
-在 **词表与替换** 中逐行添加常用词，也可以新建并手动启用一份项目词表。项目词优先，去重后最多使用 100 项。每项最多 40 个字符，含控制字符的词条会被跳过。可从此页删除所选项目词表，删除需要确认。**输入试用** 显示当前引擎、词表和快捷键。
+在 **个人词典** 中逐行添加常用词，也可以新建并手动启用一份项目词表。项目词优先，去重后最多使用 100 项。每项最多 40 个字符，含控制字符的词条会被跳过。可从此页删除所选项目词表，删除需要确认。**听写** 显示当前引擎、词表和快捷键。
 
-逐行填写替换规则，例如 `game have action => GitHub Actions`。规则区分大小写，较长的匹配优先，替换结果只处理一遍。英文词可以紧邻中文匹配，但不能命中另一个英文单词的内部。
+逐行填写替换规则，例如 `game have action => GitHub Actions`。页面会标出未生效的规则行，也可以输入一段文字查看替换结果。规则区分大小写，较长的匹配优先，替换结果只处理一遍。英文词可以紧邻中文匹配，但不能命中另一个英文单词的内部。
 
-## 用量与延迟
+## 用量
 
-设置中的 **用量与延迟** 按引擎显示今日、本月和累计的听写次数、定稿次数、采集与发送时长、平均延迟。今日和本月按听写结束时的本机自然日统计。上一次听写还显示首字与收尾延迟。首字从开始听写算起，收尾从停止录音算起。
+设置中的 **用量** 按引擎显示今日、本月和累计的听写次数、定稿次数、采集与发送时长、平均延迟。今日和本月按听写结束时的本机自然日统计。上一次听写还显示首字与收尾延迟。首字从开始听写算起，收尾从停止录音算起。
 
 发送时长只计 WebSocket 成功发送的原始 PCM 字节，排除握手、控制帧和压缩开销。Apple 本机的发送时长为 0。千问按任务记录服务返回的累计输入和输出 Token，缺少的值显示「未返回」。本机保留累计、最多 62 个有记录的自然日汇总，以及上一次听写的数字指标。旧版统计保留在累计，只有原来的次数、采集时长和平均延迟。
 
@@ -68,7 +68,15 @@ swift test
 ./scripts/doctor.sh --installed
 ```
 
-`swift test` 检查输入源切换状态、选区安全、词表配置、音频缓存、云协议样例及用量汇总。离线自检核对签名和输入法元数据，使用两个真实 `NSTextView` 检查原位回改、选区、定稿及切焦，并验证合成音频转换。已安装自检还会读回登记类型、启用和激活状态。这些命令无需麦克风权限、云密钥或付费请求。验证系统输入源、跨应用注入及真实识别需要安装后的手动测试。
+`swift test` 检查输入源切换状态、选区安全、词表配置、音频缓存、云协议样例及用量汇总。离线自检核对签名和输入法元数据，使用两个真实 `NSTextView` 检查原位回改、选区、定稿及切焦，并验证合成音频转换。界面自检还检查最小窗口、试用框重绘与切页、撤销和浮窗焦点。已安装自检还会读回登记类型、启用和激活状态。这些命令无需麦克风权限、云密钥或付费请求。验证系统输入源、跨应用注入及真实识别需要安装后的手动测试。
+
+构建后可以将设置或浮窗离屏渲染成 PNG。渲染使用隔离偏好，与本机输入源、音频和云服务无关。离屏图不包含真实桌面合成。
+
+```bash
+dist/ShimoVoice.app/Contents/MacOS/ShimoVoice --render-settings trial light /tmp/shimovoice-trial.png
+dist/ShimoVoice.app/Contents/MacOS/ShimoVoice --render-settings recognition dark /tmp/shimovoice-engines.png --compact
+dist/ShimoVoice.app/Contents/MacOS/ShimoVoice --render-hud finishing dark /tmp/shimovoice-hud.png
+```
 
 要检查安装版的当前引擎、麦克风权限和两家服务的钥匙串条目，可以单独运行以下命令。它不录音，不联网，也不输出密钥。
 

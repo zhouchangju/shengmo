@@ -89,6 +89,14 @@ final class VoiceAppModel: ObservableObject {
     @Published private(set) var usage: UsageLedger
     @Published private(set) var phase = DictationSession.Phase.idle
     @Published var status = "就绪"
+    @Published private(set) var audioLevel = 0.0
+    private var listeningSince: TimeInterval?
+    private var listeningEnded: TimeInterval?
+
+    var voiceDuration: TimeInterval {
+        guard let listeningSince else { return 0 }
+        return (listeningEnded ?? ProcessInfo.processInfo.systemUptime) - listeningSince
+    }
     @Published var shortcutStatus = ""
     @Published var sourceStatus = ""
 
@@ -118,8 +126,19 @@ final class VoiceAppModel: ObservableObject {
             .flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) } ?? Preferences()
         usage = UsageLedger(saved: defaults.data(forKey: "usage"), legacy: defaults.data(forKey: "summary"))
         session.onStatus = { [weak self] phase, status in
-            self?.phase = phase
-            self?.status = status
+            guard let self else { return }
+            if phase != .listening { audioLevel = 0 }
+            switch phase {
+            case .idle, .starting:
+                listeningSince = nil
+                listeningEnded = nil
+            case .listening:
+                listeningSince = ProcessInfo.processInfo.systemUptime
+            case .finishing:
+                listeningEnded = ProcessInfo.processInfo.systemUptime
+            }
+            self.phase = phase
+            self.status = status
         }
         session.onEnd = { [weak self] id, provider, committed, first, tail in
             self?.end(id: id, provider: provider, committed: committed, first: first, tail: tail)
@@ -131,10 +150,10 @@ final class VoiceAppModel: ObservableObject {
             throw VoiceError("系统正在使用安全键盘输入，听写不可用。")
         }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
-            throw VoiceError("请先在声墨设置「使用与快捷键 → 权限」授权麦克风。")
+            throw VoiceError("请先在声墨设置「快捷键与权限 → 权限」授权麦克风。")
         }
         guard preferences.provider != .apple || SFSpeechRecognizer.authorizationStatus() == .authorized else {
-            throw VoiceError("请先在声墨设置「使用与快捷键 → 权限」授权语音识别。")
+            throw VoiceError("请先在声墨设置「快捷键与权限 → 权限」授权语音识别。")
         }
     }
 
@@ -203,6 +222,10 @@ final class VoiceAppModel: ObservableObject {
 
     private func tick(_ id: UUID) {
         guard let job, job.id == id, session.checkTarget(id) else { return }
+        if phase == .listening {
+            let level = job.microphone?.level ?? 0
+            if abs(level - audioLevel) >= 0.02 || (level == 0 && audioLevel > 0) { audioLevel = level }
+        }
         if isSecureEventInputEnabled() {
             session.cancel(message: "已进入安全键盘输入，本次听写已取消。")
         } else if job.inbox.status.captureFailed || job.inbox.status.overflowed {

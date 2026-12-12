@@ -10,6 +10,11 @@ struct ShimoVoice {
             switch args.first {
             case "--self-test":
                 try SelfCheck.run()
+                try UILocalCheck.run()
+            case "--render-settings":
+                try UILocalCheck.renderSettings(args.dropFirst())
+            case "--render-hud":
+                try UILocalCheck.renderHUD(args.dropFirst())
             case "--check-access":
                 SelfCheck.access()
             case "--assert-closed":

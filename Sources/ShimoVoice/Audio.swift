@@ -20,6 +20,7 @@ final class Microphone {
     init(inbox: PCMBuffer) { self.inbox = inbox }
 
     var isRunning: Bool { engine.isRunning }
+    var level: Double { conversion?.level ?? 0 }
 
     static func syntheticConversion(rate: Double, channels: AVAudioChannelCount) throws -> Data {
         guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: channels),
@@ -81,6 +82,13 @@ final class Microphone {
         let inbox: PCMBuffer
         let lock = NSLock()
         var closed = false
+        private var rms = 0.0
+
+        var level: Double {
+            lock.lock()
+            defer { lock.unlock() }
+            return rms
+        }
 
         init(converter: AVAudioConverter, inbox: PCMBuffer) {
             self.converter = converter
@@ -119,7 +127,15 @@ final class Microphone {
             if status == .error {
                 inbox.failCapture()
             } else if output.frameLength > 0, let pointer = output.int16ChannelData?[0] {
-                inbox.append(Data(bytes: pointer, count: Int(output.frameLength) * 2))
+                let count = Int(output.frameLength)
+                var sum = 0.0
+                for index in stride(from: 0, to: count, by: 4) {
+                    let sample = Double(pointer[index]) / 32_768
+                    sum += sample * sample
+                }
+                let decibels = 20 * log10(max(0.00001, sqrt(sum / Double((count + 3) / 4))))
+                rms = min(1, max(0, (decibels + 50) / 45))
+                inbox.append(Data(bytes: pointer, count: count * 2))
             }
         }
     }
