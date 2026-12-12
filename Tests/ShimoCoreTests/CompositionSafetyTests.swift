@@ -8,6 +8,7 @@ final class CompositionSafetyTests: XCTestCase {
         var selection = NSRange(location: 2, length: 0)
         var marked = NSRange(location: NSNotFound, length: 0)
         var isCurrent = true
+        var reportsEntireMark = false
         var written: [String] = []
         var readsUntilFocusChange: Int?
         var writesAfterFocusChange = 0
@@ -28,7 +29,7 @@ final class CompositionSafetyTests: XCTestCase {
         func mark(_ value: String, selected: NSRange, replacing: NSRange) {
             record(value)
             marked = NSRange(location: 2, length: value.utf16.count)
-            selection = NSRange(location: 2 + selected.location, length: selected.length)
+            selection = reportsEntireMark ? marked : NSRange(location: 2 + selected.location, length: selected.length)
         }
 
         func insert(_ value: Any, replacing: NSRange) {
@@ -42,6 +43,34 @@ final class CompositionSafetyTests: XCTestCase {
             text = value
             written.append(value)
         }
+    }
+
+    @MainActor
+    func testIMKClientReportsTheMarkedRangeAsItsSelection() async throws {
+        let editor = Editor()
+        editor.reportsEntireMark = true
+        let session = DictationSession()
+        let id = try session.begin(target: editor, config: Preferences().snapshot { nil })
+        session.listening(id)
+        session.receive(.text("给他"), id: id)
+        session.receive(.text("GitHub"), id: id)
+        session.stop(id)
+        session.receive(.completed("GitHub Actions"), id: id)
+        XCTAssertEqual(editor.written, ["给他", "GitHub", "GitHub Actions"])
+        XCTAssertEqual(session.phase, .idle)
+    }
+
+    @MainActor
+    func testSelectionOutsideMarkedRangeStopsTheSession() async throws {
+        let editor = Editor()
+        let session = DictationSession()
+        let id = try session.begin(target: editor, config: Preferences().snapshot { nil })
+        session.listening(id)
+        session.receive(.text("临时"), id: id)
+        editor.selection = NSRange(location: 1, length: 1)
+        session.receive(.completed("不应写入"), id: id)
+        XCTAssertFalse(editor.written.contains("不应写入"))
+        XCTAssertEqual(session.phase, .idle)
     }
 
     @MainActor

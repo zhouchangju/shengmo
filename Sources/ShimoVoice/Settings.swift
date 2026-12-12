@@ -110,10 +110,10 @@ struct SettingsView: View {
         Group {
             card("输入源") {
                 Text(model.sourceStatus)
-                caption("在系统设置中打开「键盘 → 文本输入 → 编辑 → ＋」，从「简体中文」中添加声墨。平时可继续用豆包或其他键盘，听写结束会切回原输入源。")
+                caption("首次使用，在「键盘 → 文本输入 → 编辑 → ＋」的「简体中文」中添加声墨。显示「待命」时可直接用快捷键听写，结束后会切回原输入法。")
                 HStack {
                     Button("打开键盘设置") {
-                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?InputSources")!)
                     }.buttonStyle(.borderedProminent)
                     Button("刷新状态") { runtime.refreshSource() }
                 }
@@ -165,7 +165,7 @@ struct SettingsView: View {
                             Text("小时版").tag(DoubaoResource.duration)
                             Text("并发版").tag(DoubaoResource.concurrent)
                         }
-                        caption("使用豆包语音新版控制台的 API Key 和流式语音识别 2.0 对应资源。")
+                        caption("请使用豆包语音控制台的 API Key，开通流式语音识别 2.0。声墨边说边显示，句末再识别一次，技术词可在定稿时修正。")
                     } else {
                         Picker("地域", selection: $model.preferences.region) {
                             ForEach(AliRegion.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -340,7 +340,7 @@ struct SettingsView: View {
             Text(title)
             Spacer()
             Text(shortcut.label).monospaced().foregroundStyle(.secondary)
-            Button("录制") { runtime.captureShortcut(for: mode) }
+            Button("更改快捷键") { runtime.captureShortcut(for: mode) }
                 .accessibilityLabel("录制\(title)快捷键")
         }
     }

@@ -60,9 +60,10 @@ private final class Composition {
     private var replacement: NSRange? {
         guard target.isCurrent else { return nil }
         if draft != nil {
-            guard let ownMark,
-                  target.selection == NSRange(location: NSMaxRange(ownMark), length: 0),
-                  target.isCurrent else { return nil }
+            guard let ownMark else { return nil }
+            let selection = target.selection
+            let caret = NSRange(location: NSMaxRange(ownMark), length: 0)
+            guard selection == caret || selection == ownMark, target.isCurrent else { return nil }
             return ownMark
         }
         let marked = target.marked

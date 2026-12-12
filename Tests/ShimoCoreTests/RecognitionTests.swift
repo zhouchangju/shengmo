@@ -159,6 +159,7 @@ final class RecognitionTests: XCTestCase {
         let config = try XCTUnwrap(JSONSerialization.jsonObject(with: handshake) as? [String: Any])
         let options = try XCTUnwrap(config["request"] as? [String: Any])
         XCTAssertEqual(options["result_type"] as? String, "full")
+        XCTAssertEqual(options["enable_nonstream"] as? Bool, true)
         let context = try XCTUnwrap((options["corpus"] as? [String: String])?["context"])
         let hotwords = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(context.utf8)) as? [String: [[String: String]]])
         XCTAssertEqual(hotwords["hotwords"], [["word": "声墨"]])
@@ -178,6 +179,18 @@ final class RecognitionTests: XCTestCase {
         XCTAssertEqual(try wire.receive(volc(sequence: -5, body: #"{"result":{"text":"声墨。"}} "#)),
                        [.recognition(.completed("声墨。"))])
         XCTAssertEqual(try wire.receive(volc(sequence: -6, body: "{}")), [])
+    }
+
+    func testDoubaoServerMaySendAPositiveFinalSequence() throws {
+        var prefs = Preferences()
+        prefs.provider = .doubao
+        var wire = CloudProtocol(config: try prefs.snapshot { "fake-key" }, taskID: task)
+        XCTAssertEqual(try wire.receive(volc(sequence: 1, body: "{}")), [.ready])
+        let message = volc(sequence: 12, body: #"{"result":{"text":"GitHub Actions。","utterances":[]}}"#)
+        guard case .binary(var final) = message else { return XCTFail("expected binary response") }
+        final[1] = 0x93
+        XCTAssertEqual(try wire.receive(.binary(final)), [.recognition(.completed("GitHub Actions。"))])
+        XCTAssertEqual(try wire.receive(.binary(final)), [])
     }
 
     func testDoubaoChecksPayloadLengthAndParsesErrorFrame() throws {
@@ -233,9 +246,9 @@ final class RecognitionTests: XCTestCase {
         trailing.append(0)
         trailing[11] += 1
         XCTAssertThrowsError(try wire.receive(.binary(trailing)))
-        var wrongSign = valid
-        wrongSign[1] = 0x93
-        XCTAssertThrowsError(try wire.receive(.binary(wrongSign)))
+        var negativePartial = valid
+        negativePartial[4] = 0xff
+        XCTAssertThrowsError(try wire.receive(.binary(negativePartial)))
         XCTAssertEqual(try wire.receive(.binary(valid)), [.recognition(.text("声"))])
     }
 

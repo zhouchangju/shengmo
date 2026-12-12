@@ -88,6 +88,8 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // macOS also sends a reopen event when selecting an already running input method.
+        guard !handoff.isBusy, !InputSource.isSelected, !terminationPending else { return false }
         if !flag { showSettings() }
         return true
     }

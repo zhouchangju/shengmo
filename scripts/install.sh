@@ -39,7 +39,7 @@ mv "$stage/ShimoVoice.app" "$destination"
 registration=0
 "$destination/Contents/MacOS/ShimoVoice" --register || registration=$?
 case "$registration" in
-  0) printf '已安装并注册 %s。请在键盘设置中添加尚未启用的声墨。\n' "$destination" ;;
+  0) printf '已安装并注册 %s。仅首次使用时需要在键盘设置中添加声墨。\n' "$destination" ;;
   3) printf '新版已复制到 %s。请退出登录并重新登录，再运行 ./scripts/doctor.sh --installed 检查登记。\n' "$destination" >&2 ;;
   *)
     if [[ -d "$stage/previous.app" ]]; then

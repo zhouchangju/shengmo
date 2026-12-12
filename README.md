@@ -16,7 +16,7 @@
 
 1. 在声墨设置的 **使用与快捷键** 中点 **打开键盘设置**。
 2. 在 macOS 的 **键盘 → 文本输入 → 编辑** 中点 **＋**。进入 **简体中文**，选择 **声墨**，点 **添加**。
-3. 回到声墨点 **刷新状态**，确认显示 **已启用**。继续把豆包拼音设为日常输入源，或保留当前使用的键盘。
+3. 回到声墨点 **刷新状态**，确认显示 **已启用**。**待命** 表示可以从豆包拼音等日常输入法直接按快捷键听写。
 
 若安装脚本提示系统仍登记旧版输入源，退出登录并重新登录，再运行 `./scripts/doctor.sh --installed`。这是旧辅助输入源与新版共享标识时可能出现的状态。打开「应用程序 → 实用工具 → 终端」执行 `open "$HOME/Library/Input Methods/ShimoVoice.app"` 可单独启动菜单栏应用，豆包仍可作为当前键盘。
 
@@ -42,7 +42,7 @@
 | Apple 本机 | 默认选普通话 `zh-CN`，英语可选 `en-US`。所选语言需支持 Apple 本机识别。 |
 | 千问语音 | 选择地域并保存对应 API Key。北京默认业务空间可留空或填 `default`。专属业务空间和新加坡地域需要填写 ID。使用 `qwen-audio-3.1-asr-flash-message`，提供中间结果与即时热词，润色默认关闭。 |
 | Fun-ASR | 与千问共用 API Key、地域和业务空间设置。使用 `fun-asr-realtime`。项目可选填百炼控制台创建的 `vocabulary_id`。项目词和常用词作为领域上下文。 |
-| 豆包语音 2.0 | 填写新版豆包语音控制台的 API Key。选择已开通的小时版或并发版资源。应用使用优化双向流式接口和直传热词。 |
+| 豆包语音 2.0 | 在[开通管理](https://console.volcengine.com/speech/new/setting/activate)启用流式语音识别 2.0，填写豆包语音控制台的 API Key。选择已开通的小时版或并发版。声墨开启双向流式和二遍识别，先显示中间结果，再用完整分句复核术语。 |
 
 使用 **保存至钥匙串** 保存服务密钥。千问和 Fun-ASR 共用一份百炼密钥，豆包使用独立密钥。删除时需确认。若初版曾分别保存两个百炼密钥，声墨优先使用原千问密钥，仅在它缺失时读原 Fun-ASR 密钥。可在设置中重新保存要使用的密钥。[管理百炼北京 API Key](https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key)、[管理豆包 API Key](https://console.volcengine.com/speech/new/setting/apikeys)
 

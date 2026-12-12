@@ -61,7 +61,8 @@ enum InputSource {
     static func status() -> String {
         let sources = matching
         if let source = sources.first(where: \.isStandard) {
-            return "键盘输入源 · \(source.enabled ? "已启用" : "未启用") · \(source.selected ? "已激活" : "未激活")"
+            guard source.enabled else { return "键盘输入源 · 未启用" }
+            return source.selected ? "键盘输入源 · 已启用 · 当前选中" : "键盘输入源 · 已启用 · 待命"
         }
         if let source = sources.first {
             return "仍登记为旧版输入源 · \(source.enabled ? "已启用" : "未启用") · \(source.selected ? "已激活" : "未激活")。安装新版后请退出登录并重新登录。"

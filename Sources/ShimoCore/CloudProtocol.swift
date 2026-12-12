@@ -72,7 +72,7 @@ public struct CloudProtocol {
         case .doubao:
             var recognition: [String: Any] = [
                 "model_name": "bigmodel", "result_type": "full", "enable_itn": true,
-                "enable_punc": true, "show_utterances": true
+                "enable_punc": true, "show_utterances": true, "enable_nonstream": true
             ]
             if !config.hotwords.isEmpty {
                 let context = try json(["hotwords": config.hotwords.map { ["word": $0] }])
@@ -247,7 +247,8 @@ public struct CloudProtocol {
         var order: Int64?
         if flags & 1 != 0 {
             let sequence = Int64(Int32(bitPattern: try word()))
-            guard last ? sequence < 0 : sequence > 0 else { throw error }
+            // Doubao can return a positive sequence on a terminal 0x93 server frame.
+            guard sequence > 0 || (last && sequence < 0) else { throw error }
             order = abs(sequence)
         }
         if flags & 4 != 0 { _ = try word() }
