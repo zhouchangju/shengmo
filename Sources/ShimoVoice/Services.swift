@@ -145,6 +145,11 @@ final class VoiceAppModel: ObservableObject {
         }
     }
 
+    func selectProvider(_ provider: Provider) {
+        guard phase == .idle, preferences.provider != provider else { return }
+        preferences.provider = provider
+    }
+
     func checkReadiness() throws {
         guard !isSecureEventInputEnabled() else {
             throw VoiceError("系统正在使用安全键盘输入，听写不可用。")

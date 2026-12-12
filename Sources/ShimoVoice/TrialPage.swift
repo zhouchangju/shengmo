@@ -34,7 +34,8 @@ struct TrialPage: View {
 
             if model.phase == .idle {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 20) { shortcutHints }
+                    HStack(spacing: 20) { shortcutHints }.fixedSize()
+                    HStack(spacing: 8) { shortcutHints }.fixedSize()
                     VStack(spacing: 8) { shortcutHints }
                 }
                 .frame(maxWidth: .infinity)
@@ -69,7 +70,7 @@ struct TrialPage: View {
             Menu {
                 ForEach(Provider.allCases) { provider in
                     Button {
-                        model.preferences.provider = provider
+                        model.selectProvider(provider)
                     } label: {
                         Label(provider.shortTitle, systemImage: provider == model.preferences.provider ? "checkmark" : provider.symbol)
                     }
@@ -78,25 +79,25 @@ struct TrialPage: View {
                 Divider()
                 Button("识别引擎设置…") { go(.recognition) }
             } label: {
-                Label(model.preferences.provider.shortTitle, systemImage: "waveform")
+                HStack(spacing: 7) {
+                    Label(model.preferences.provider.shortTitle, systemImage: "waveform")
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .contentShape(Capsule())
             }
+            .disabled(model.phase != .idle)
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(palette.text)
             .fixedSize()
-            .padding(.leading, 12)
-            .padding(.trailing, 28)
-            .frame(height: 32)
             .modifier(GlassSurface(palette: palette))
-            .overlay(alignment: .trailing) {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-                    .padding(.trailing, 12)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
+            .help(model.phase == .idle ? "切换识别引擎" : "本次听写结束后可切换引擎")
             .accessibilityLabel("识别引擎")
             .accessibilityValue(model.preferences.provider.shortTitle)
         }
@@ -275,7 +276,6 @@ struct TrialEditor: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        // AppKit owns the text, marked range, selection, and undo stack.
         (scroll.documentView as? TrialTextView)?.draftChanged = draftChanged
     }
 }

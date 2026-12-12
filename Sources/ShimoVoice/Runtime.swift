@@ -162,7 +162,7 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
     }
 
     private func trialTarget() -> TextTarget? {
-        guard NSApp.isActive, let trialView, trialView.window?.isKeyWindow == true,
+        guard navigation.page == .trial, NSApp.isActive, let trialView, trialView.window?.isKeyWindow == true,
               trialView.window?.firstResponder === trialView else { return nil }
         return TextViewTarget(trialView) { view in
             NSApp.isActive && view.window?.isKeyWindow == true && view.window?.firstResponder === view
@@ -246,8 +246,11 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
             dictationHUD?.orderOut(nil)
             return
         }
+        scheduleHUDPositionUpdates()
+    }
+
+    private func scheduleHUDPositionUpdates() {
         guard hudPositionTimer == nil else { return }
-        // Let the session finish processing this phase before querying the IMK client.
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.positionHUD() }
         }

@@ -208,7 +208,6 @@ private struct WaveCanvas: View, Equatable {
         let strokes: [Stroke]
     }
 
-    // Sample once in unit coordinates. The canvas scales the paths for its size and the current audio level.
     private static let fullBands = bands(lines: 26, samples: 220)
     private static let compactBands = bands(lines: 8, samples: 44)
 

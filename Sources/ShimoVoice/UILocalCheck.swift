@@ -23,14 +23,24 @@ enum UILocalCheck {
         let session = runtime.model.session
         let config = try Preferences().snapshot { throw VoiceError("离线界面检查触及密钥") }
         let id = try session.begin(target: target, config: config)
+        runtime.model.selectProvider(.qwen)
+        try require(runtime.model.preferences.provider == .apple, "准备听写时误切换了引擎")
         session.listening(id)
+        runtime.model.selectProvider(.doubao)
+        try require(runtime.model.preferences.provider == .apple, "听写中误切换了引擎")
         session.receive(.text("新草稿"), id: id)
         try require(editor.hasMarkedText() && editor.string == "在新草稿中输入", "试用框没有显示实时组字")
         runtime.model.status = "检查界面更新"
         layout(window)
         try require(runtime.trialView === editor && editor.hasMarkedText() && editor.string == "在新草稿中输入",
                     "观察状态变化丢失试用组字")
+        session.stop(id)
+        runtime.model.selectProvider(.fun)
+        try require(runtime.model.preferences.provider == .apple, "定稿时误切换了引擎")
         session.cancel()
+        runtime.model.selectProvider(.qwen)
+        try require(runtime.model.preferences.provider == .qwen, "结束后无法切换引擎")
+        runtime.model.selectProvider(.apple)
         try require(editor.string == "在声墨中输入" && editor.selectedRange() == selection,
                     "取消听写后没有恢复试用草稿和选区")
         for page in SettingsPage.allCases where page != .trial {
@@ -57,7 +67,7 @@ enum UILocalCheck {
         let overlay = DictationHUD.makePanel(model: runtime.model)
         try require(overlay.ignoresMouseEvents && !overlay.canBecomeKey && !overlay.canBecomeMain && !overlay.isVisible,
                     "听写浮窗可能抢占焦点或覆盖鼠标操作")
-        print("通过 · 最小窗口、界面重绘保留组字、切页保留草稿与选区、清空可撤销、HUD 不接管焦点")
+        print("通过 · 最小窗口、听写期间锁定引擎、界面重绘保留组字、切页保留草稿与选区、清空可撤销、HUD 不接管焦点")
     }
 
     static func renderSettings(_ args: ArraySlice<String>) throws {

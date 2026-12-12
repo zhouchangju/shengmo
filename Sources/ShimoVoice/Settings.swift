@@ -270,7 +270,7 @@ struct SettingsView: View {
                         engineChoice(option, selected: provider == option)
                     }
                 }
-                caption("切换从下一次听写生效。")
+                caption(model.phase == .idle ? "切换从下一次听写生效。" : "本次听写结束后可切换引擎。")
             }
             Divider()
             if provider == .apple {
@@ -335,9 +335,9 @@ struct SettingsView: View {
 
     private func engineChoice(_ option: Provider, selected: Bool) -> some View {
         Button {
-            guard !selected else { return }
+            guard !selected, model.phase == .idle else { return }
             clearKeyDraft()
-            model.preferences.provider = option
+            model.selectProvider(option)
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: option.symbol)
@@ -376,6 +376,7 @@ struct SettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(model.phase != .idle)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .onHover { inside in hoveredEngine = inside ? option : nil }
     }
