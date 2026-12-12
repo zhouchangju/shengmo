@@ -7,7 +7,7 @@
     <key>CFBundleExecutable</key>
     <string>ShimoVoice</string>
     <key>CFBundleName</key>
-    <string>ShimoVoice</string>
+    <string>声墨</string>
     <key>CFBundleDisplayName</key>
     <string>声墨</string>
     <key>CFBundleDevelopmentRegion</key>
@@ -17,7 +17,7 @@
     <key>CFBundleShortVersionString</key>
     <string>0.1.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>CFBundleIconFile</key>
     <string>ShimoVoice.icns</string>
     <key>LSMinimumSystemVersion</key>
@@ -32,8 +32,6 @@
     <string>声墨在您开始听写时使用麦克风，将语音转为当前输入框内的文字。</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>声墨使用 Apple 本机语音识别处理听写。</string>
-    <key>InputMethodType</key>
-    <string>palette</string>
     <key>InputMethodConnectionName</key>
     <string>com.leozhou.inputmethod.ShimoVoice_Connection</string>
     <key>InputMethodServerControllerClass</key>

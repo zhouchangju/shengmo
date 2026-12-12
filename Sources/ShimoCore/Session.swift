@@ -109,14 +109,15 @@ public final class DictationSession {
 
     @MainActor
     private final class Run {
-        let id = UUID()
+        let id: UUID
         let composition: Composition
         let config: RecognitionConfiguration
         let started = ProcessInfo.processInfo.systemUptime
         var firstText: TimeInterval?
         var stopTime: TimeInterval?
 
-        init(composition: Composition, config: RecognitionConfiguration) {
+        init(id: UUID, composition: Composition, config: RecognitionConfiguration) {
+            self.id = id
             self.composition = composition
             self.config = config
         }
@@ -148,9 +149,9 @@ public final class DictationSession {
 
     public init() {}
 
-    public func begin(target: TextTarget, config: RecognitionConfiguration) throws -> UUID {
+    public func begin(target: TextTarget, config: RecognitionConfiguration, id: UUID = UUID()) throws -> UUID {
         guard state.run == nil else { throw VoiceError("上一段听写尚未结束。") }
-        let run = Run(composition: try Composition(target), config: config)
+        let run = Run(id: id, composition: try Composition(target), config: config)
         state = .starting(run)
         onStatus?(.starting, "准备开始…")
         return run.id

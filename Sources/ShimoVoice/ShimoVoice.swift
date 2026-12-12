@@ -21,11 +21,16 @@ struct ShimoVoice {
                 }
             case "--source-status":
                 print(InputSource.status())
+            case "--assert-installable":
+                try InputSource.assertInstallable()
             case "--register":
-                try InputSource.register(Bundle.main.bundleURL)
-                print(InputSource.status())
-            case "--enable":
-                print(try InputSource.enable())
+                switch try InputSource.register(Bundle.main.bundleURL) {
+                case .registered:
+                    print(InputSource.status())
+                case .pending(let result):
+                    print("\(InputSource.status())（注册返回 \(result)）")
+                    exit(3)
+                }
             case "--disable":
                 try InputSource.disable()
                 print(InputSource.status())

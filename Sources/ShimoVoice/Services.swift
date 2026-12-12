@@ -94,11 +94,11 @@ final class VoiceAppModel: ObservableObject {
     @Published var sourceStatus = ""
 
     let session = DictationSession()
+    var didEnd: ((UUID) -> Void)?
     private var job: Job?
 
     private struct Job {
         let id: UUID
-        let mode: Mode
         let inbox: PCMBuffer
         var microphone: Microphone?
         var driver: RecognitionDriver?
@@ -107,7 +107,7 @@ final class VoiceAppModel: ObservableObject {
         var deadline: TimeInterval
     }
 
-    enum Mode { case hold, toggle }
+    typealias Mode = InputHandoff.Mode
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -124,66 +124,42 @@ final class VoiceAppModel: ObservableObject {
         }
     }
 
-    func shortcut(_ mode: Mode, pressed: Bool, target: TextTarget?) {
-        if !pressed {
-            if mode == .hold, job?.mode == .hold { stop() }
-        } else if let job {
-            if mode == .toggle, job.mode == .toggle { stop() }
-        } else if let target {
-            begin(target: target, mode: mode)
-        } else {
-            status = "当前输入框未连接。请检查输入源，或打开设置中的试用页。"
+    func checkReadiness() throws {
+        guard !isSecureEventInputEnabled() else {
+            throw VoiceError("系统正在使用安全键盘输入，听写不可用。")
+        }
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+            throw VoiceError("请先在声墨设置「使用与快捷键 → 权限」授权麦克风。")
+        }
+        guard preferences.provider != .apple || SFSpeechRecognizer.authorizationStatus() == .authorized else {
+            throw VoiceError("请先在声墨设置「使用与快捷键 → 权限」授权语音识别。")
         }
     }
 
-    private func begin(target: TextTarget, mode: Mode) {
-        do {
-            guard !isSecureEventInputEnabled() else {
-                throw VoiceError("系统正在使用安全键盘输入，听写不可用。")
-            }
-            let choice = preferences.provider
-            let config = try preferences.snapshot { try Secrets.read(choice) }
-            let id = try session.begin(target: target, config: config)
-            job = Job(id: id, mode: mode, inbox: PCMBuffer(),
-                      deadline: ProcessInfo.processInfo.systemUptime + 90)
-            let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.tick(id) }
-            }
-            job?.watchdog = timer
-            RunLoop.main.add(timer, forMode: .common)
-            job?.setup = Task { [weak self] in await self?.start(id: id, config: config) }
-        } catch {
-            status = error.localizedDescription
+    func begin(target: TextTarget, id: UUID, canBegin: () -> Bool) throws {
+        try checkReadiness()
+        let choice = preferences.provider
+        let config = try preferences.snapshot { try Secrets.read(choice) }
+        guard canBegin() else { throw VoiceError("输入位置已变，本次听写已取消。") }
+        _ = try session.begin(target: target, config: config, id: id)
+        guard canBegin() else {
+            session.cancel(target: target, message: "输入位置已变，本次听写已取消。")
+            throw VoiceError("输入位置已变，本次听写已取消。")
         }
+        job = Job(id: id, inbox: PCMBuffer(), deadline: ProcessInfo.processInfo.systemUptime + 90)
+        let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick(id) }
+        }
+        job?.watchdog = timer
+        RunLoop.main.add(timer, forMode: .common)
+        job?.setup = Task { [weak self] in self?.start(id: id, config: config) }
     }
 
-    private func start(id: UUID, config: RecognitionConfiguration) async {
-        guard job?.id == id else { return }
+    private func start(id: UUID, config: RecognitionConfiguration) {
+        guard job?.id == id, session.checkTarget(id) else { return }
         do {
             guard !isSecureEventInputEnabled() else {
                 throw VoiceError("系统正在使用安全键盘输入，听写不可用。")
-            }
-            let audioAllowed: Bool
-            switch AVCaptureDevice.authorizationStatus(for: .audio) {
-            case .authorized: audioAllowed = true
-            case .notDetermined: audioAllowed = await AVCaptureDevice.requestAccess(for: .audio)
-            default: audioAllowed = false
-            }
-            guard job?.id == id, session.checkTarget(id) else { return }
-            guard audioAllowed else {
-                throw VoiceError("请在系统设置「隐私与安全性 → 麦克风」中允许声墨。")
-            }
-            if config.backend.provider == .apple {
-                var speech = SFSpeechRecognizer.authorizationStatus()
-                if speech == .notDetermined {
-                    speech = await withCheckedContinuation { continuation in
-                        SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
-                    }
-                }
-                guard job?.id == id, session.checkTarget(id) else { return }
-                guard speech == .authorized else {
-                    throw VoiceError("请在系统设置「隐私与安全性 → 语音识别」中允许声墨。")
-                }
             }
             guard let inbox = job?.inbox else { return }
             let emit: (RecognitionEvent) -> Void = { [weak self] event in self?.session.receive(event, id: id) }
@@ -209,7 +185,7 @@ final class VoiceAppModel: ObservableObject {
     func stop() {
         guard let job, phase != .finishing else { return }
         guard let microphone = job.microphone else {
-            session.cancel(message: "听写尚未启动。完成权限设置后请重试。")
+            session.cancel(message: "听写尚未开始，请稍等麦克风图标亮起再松开。")
             return
         }
         session.stop(job.id)
@@ -254,6 +230,7 @@ final class VoiceAppModel: ObservableObject {
         if let tail { summary.tailSamples += 1; summary.tailSum += tail }
         summaries[provider.rawValue] = summary
         if let data = try? JSONEncoder().encode(summaries) { defaults.set(data, forKey: "summary") }
+        didEnd?(id)
     }
 
     func validateFocus() {

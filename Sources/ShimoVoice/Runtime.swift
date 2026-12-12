@@ -1,9 +1,7 @@
 import AppKit
-import AVFoundation
 import Combine
 import InputMethodKit
 import ShimoCore
-import Speech
 import SwiftUI
 
 @MainActor
@@ -16,17 +14,20 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let keys = Hotkeys()
     private var subscriptions = Set<AnyCancellable>()
     private var activationObserver: NSObjectProtocol?
+    private var inputSourceObservers: [NSObjectProtocol] = []
+    private lazy var handoff = DictationHandoff(model: model) { [weak self] in self?.updateShortcutActivity() }
     private var statusItem: NSStatusItem?
     private var statusMenuItem: NSMenuItem?
     private var settings: NSWindow?
     private var recordingMonitor: Any?
+    private var terminationPending = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let connection = Bundle.main.object(forInfoDictionaryKey: "InputMethodConnectionName") as? String {
             _ = VoiceInputController.self
             server = IMKServer(name: connection, bundleIdentifier: applicationID)
-            if server == nil { model.sourceStatus = "输入法服务启动失败。请退出声墨后重新打开。"}
         }
+        refreshSource()
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.statusItem = statusItem
         let menu = NSMenu()
@@ -42,10 +43,10 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusItem.menu = menu
 
         keys.didPress = { [weak self] id, pressed in
-            guard let self else { return }
+            guard let self, !terminationPending else { return }
             switch id {
-            case 1: model.shortcut(.hold, pressed: pressed, target: currentTarget())
-            case 2: model.shortcut(.toggle, pressed: pressed, target: currentTarget())
+            case 1: handoff.shortcut(.hold, pressed: pressed, directTarget: currentTarget)
+            case 2: handoff.shortcut(.toggle, pressed: pressed, directTarget: currentTarget)
             case 3: if pressed { cancel() }
             default: break
             }
@@ -59,9 +60,7 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }.store(in: &subscriptions)
         model.$phase.sink { [weak self] phase in
             guard let self else { return }
-            if !keys.watchEscape(phase != .idle) {
-                model.shortcutStatus = "Esc 已被占用。请从声墨菜单取消听写。"
-            }
+            handoff.phaseChanged(phase)
             paintStatus(phase)
         }.store(in: &subscriptions)
         model.$status.sink { [weak self] status in
@@ -72,8 +71,18 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.model.validateFocus()
+                self?.handoff.focusChanged()
             }
+        }
+        let center = DistributedNotificationCenter.default()
+        for notification in [InputSource.selectionChanged, InputSource.enabledChanged] {
+            inputSourceObservers.append(center.addObserver(forName: notification, object: nil, queue: .main) {
+                [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.handoff.sourceChanged()
+                    if self?.settings?.isVisible == true { self?.refreshSource() }
+                }
+            })
         }
         if CommandLine.arguments.contains("--settings") { showSettings() }
     }
@@ -84,15 +93,32 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        model.session.cancel()
-        if Bundle.main.object(forInfoDictionaryKey: "InputMethodType") as? String == "palette",
-           let server, !server.paletteWillTerminate() { return .terminateCancel }
-        return .terminateNow
+        if handoff.terminate() { return .terminateNow }
+        terminationPending = true
+        return .terminateLater
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        for observer in inputSourceObservers { DistributedNotificationCenter.default().removeObserver(observer) }
+    }
+
+    func clientActivated(_ target: IMKTarget) { handoff.activated(target) }
+
+    @discardableResult
+    func clientInterrupted(_ target: IMKTarget, message: String) -> Bool {
+        guard handoff.isBusy else { return false }
+        if handoff.interruptPending(target, message: message) { return true }
+        let wasActive = model.phase != .idle
+        model.session.cancel(target: target, message: message)
+        return wasActive && model.phase == .idle
     }
 
     func deactivate(_ controller: VoiceInputController?) {
-        guard let controller else { return }
-        if let target = controller.target, !target.writing { model.session.cancel(target: target) }
+        guard let controller, activeController === controller else { return }
+        if let target = controller.target, !target.writing {
+            _ = clientInterrupted(target, message: "输入位置已变，本次听写已取消。")
+        }
         if activeController === controller { activeController = nil }
     }
 
@@ -106,18 +132,22 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if recordingMonitor != nil { stopShortcutCapture() }
     }
 
-    private func currentTarget() -> TextTarget? {
-        if NSApp.isActive, let trialView, trialView.window?.firstResponder === trialView {
-            return TextViewTarget(trialView) { view in
-                NSApp.isActive && view.window?.isKeyWindow == true && view.window?.firstResponder === view
-            }
+    private func trialTarget() -> TextTarget? {
+        guard NSApp.isActive, let trialView, trialView.window?.isKeyWindow == true,
+              trialView.window?.firstResponder === trialView else { return nil }
+        return TextViewTarget(trialView) { view in
+            NSApp.isActive && view.window?.isKeyWindow == true && view.window?.firstResponder === view
         }
+    }
+
+    private func currentTarget() -> TextTarget? {
+        if let target = trialTarget() { return target }
         if let target = activeController?.target, target.isCurrent { return target }
         return nil
     }
 
     @objc func showSettings() {
-        model.session.cancel()
+        cancel()
         if settings == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 640),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -130,21 +160,22 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.center()
             settings = window
         }
+        refreshSource()
         NSApp.activate(ignoringOtherApps: true)
         settings?.makeKeyAndOrderFront(nil)
     }
 
     func trialToggle() {
-        if model.phase == .idle {
-            guard let trialView else { return }
-            trialView.window?.makeFirstResponder(trialView)
+        if !handoff.isBusy {
+            guard let trialView, let window = trialView.window, window.isKeyWindow,
+                  window.makeFirstResponder(trialView) else { return }
         }
-        model.shortcut(.toggle, pressed: true, target: currentTarget())
+        handoff.shortcut(.toggle, pressed: true, allowBorrow: false, directTarget: trialTarget)
     }
 
     func captureShortcut(for mode: VoiceAppModel.Mode) {
         stopShortcutCapture()
-        model.session.cancel()
+        cancel()
         keys.clear()
         model.shortcutStatus = "请按下新组合。至少包含 ⌘、⌃、⌥ 中的一项。Esc 取消。"
         recordingMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -183,13 +214,23 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    func enableSource() {
-        do { model.sourceStatus = try InputSource.enable() }
-        catch { model.sourceStatus = error.localizedDescription }
+    func refreshSource() {
+        model.sourceStatus = server == nil ? "输入法服务启动失败。请退出声墨后重新打开。" : InputSource.status()
     }
 
-    @objc func stop() { model.stop() }
-    @objc func cancel() { model.session.cancel() }
+    private func updateShortcutActivity() {
+        if !keys.watchEscape(handoff.isBusy) {
+            model.shortcutStatus = "Esc 已被占用。请从声墨菜单取消听写。"
+        }
+        paintStatus(model.phase)
+        if terminationPending, !handoff.isBusy {
+            terminationPending = false
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+    }
+
+    @objc func stop() { handoff.stop() }
+    @objc func cancel() { handoff.cancel() }
     @objc private func quit() { NSApp.terminate(nil) }
 
     private func add(_ title: String, action: Selector, to menu: NSMenu, key: String = "") {
@@ -200,7 +241,7 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func paintStatus(_ phase: DictationSession.Phase) {
         let icon: String
         switch phase {
-        case .idle: icon = "waveform"
+        case .idle: icon = handoff.isBusy ? "ellipsis.circle" : "waveform"
         case .starting, .finishing: icon = "ellipsis.circle"
         case .listening: icon = "mic.fill"
         }

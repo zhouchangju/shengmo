@@ -107,9 +107,17 @@ enum SelfCheck {
         let refused = (try? session.begin(target: target, config: config)) == nil
         try check(refused && view.hasMarkedText(), "已有组字保留")
         if let identifier = Bundle.main.bundleIdentifier {
+            let info = Bundle.main.infoDictionary ?? [:]
             try check(identifier == applicationID && NSClassFromString("ShimoInputController") === VoiceInputController.self
-                      && Bundle.main.object(forInfoDictionaryKey: "InputMethodConnectionName") as? String == applicationID + "_Connection",
+                      && info["InputMethodConnectionName"] as? String == applicationID + "_Connection"
+                      && info["InputMethodServerControllerClass"] as? String == "ShimoInputController"
+                      && info["TISInputSourceID"] as? String == applicationID,
                       "输入法包标识与 Objective-C 控制器可解析")
+            try check(info["InputMethodType"] == nil && info["tsInputModeListKey"] == nil
+                      && info["LSUIElement"] as? Bool == true
+                      && info["TISIntendedLanguage"] as? String == "zh-Hans"
+                      && (info["tsInputMethodCharacterRepertoireKey"] as? [String])?.contains("Hans") == true,
+                      "单一标准键盘输入源元数据")
         }
         for (rate, channels) in [(44_100.0, UInt32(2)), (48_000.0, UInt32(1))] {
             let pcm = try Microphone.syntheticConversion(rate: rate, channels: channels)

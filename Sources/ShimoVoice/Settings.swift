@@ -34,6 +34,7 @@ struct SettingsView: View {
     @State private var page = SettingsPage.setup
     @State private var key = ""
     @State private var keyStatus = ""
+    @State private var permissionStatus = ""
     @State private var projectsExpanded = false
     @State private var confirmKeyDeletion = false
     @State private var confirmListDeletion = false
@@ -108,10 +109,14 @@ struct SettingsView: View {
     private var setup: some View {
         Group {
             card("输入源") {
-                Text(model.sourceStatus.isEmpty ? InputSource.status() : model.sourceStatus)
-                caption("运行安装脚本后，点击启用。辅助输入源可与当前键盘输入源并用。若安装的是键盘版，请从系统输入菜单切到声墨。")
-                Button("启用声墨输入源") { runtime.enableSource() }
-                    .buttonStyle(.borderedProminent)
+                Text(model.sourceStatus)
+                caption("在系统设置中打开「键盘 → 文本输入 → 编辑 → ＋」，从「简体中文」中添加声墨。平时可继续用豆包或其他键盘，听写结束会切回原输入源。")
+                HStack {
+                    Button("打开键盘设置") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
+                    }.buttonStyle(.borderedProminent)
+                    Button("刷新状态") { runtime.refreshSource() }
+                }
             }
             card("操作") {
                 shortcutRow("按住说话", mode: .hold, shortcut: model.preferences.hold)
@@ -123,11 +128,12 @@ struct SettingsView: View {
                 Button("恢复默认快捷键") { runtime.resetShortcuts() }.buttonStyle(.link)
             }
             card("权限") {
-                caption("第一次听写会请求麦克风权限。Apple 本机模式也会请求语音识别权限。若选择了拒绝，可在系统设置的「隐私与安全性」调整。首次授权后请回到输入框重新开始。")
+                caption("开始听写前请授权麦克风。使用 Apple 本机识别时，还需要语音识别权限。")
                 HStack {
-                    Button("打开麦克风设置") { privacyPane("Privacy_Microphone") }
-                    Button("打开语音识别设置") { privacyPane("Privacy_SpeechRecognition") }
+                    Button("授权麦克风") { requestMicrophone() }
+                    Button("授权语音识别") { requestSpeech() }
                 }
+                if !permissionStatus.isEmpty { caption(permissionStatus) }
             }
         }
     }
@@ -344,6 +350,32 @@ struct SettingsView: View {
             .frame(minHeight: height)
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.25)))
             .accessibilityLabel(label)
+    }
+
+    private func requestMicrophone() {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .notDetermined:
+            Task { @MainActor in
+                permissionStatus = await AVCaptureDevice.requestAccess(for: .audio)
+                    ? "已允许麦克风。" : "未允许麦克风。可在系统设置中修改。"
+            }
+        case .authorized: permissionStatus = "已允许麦克风。"
+        default: privacyPane("Privacy_Microphone")
+        }
+    }
+
+    private func requestSpeech() {
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .notDetermined:
+            SFSpeechRecognizer.requestAuthorization { status in
+                Task { @MainActor in
+                    permissionStatus = status == .authorized
+                        ? "已允许语音识别。" : "未允许语音识别。可在系统设置中修改。"
+                }
+            }
+        case .authorized: permissionStatus = "已允许语音识别。"
+        default: privacyPane("Privacy_SpeechRecognition")
+        }
     }
 
     private func privacyPane(_ name: String) {
