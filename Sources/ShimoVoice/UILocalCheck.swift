@@ -5,7 +5,9 @@ import SwiftUI
 @MainActor
 enum UILocalCheck {
     static func run() throws {
-        let runtime = offlineRuntime()
+        let suite = "com.leozhou.shimovoice.offline.\(UUID())"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let runtime = offlineRuntime(suite: suite)
         let navigation = SettingsNavigation()
         let window = VoiceRuntime.makeSettingsWindow(
             SettingsView(model: runtime.model, runtime: runtime, navigation: navigation),
@@ -67,7 +69,31 @@ enum UILocalCheck {
         let overlay = DictationHUD.makePanel(model: runtime.model)
         try require(overlay.ignoresMouseEvents && !overlay.canBecomeKey && !overlay.canBecomeMain && !overlay.isVisible,
                     "听写浮窗可能抢占焦点或覆盖鼠标操作")
-        print("通过 · 最小窗口、听写期间锁定引擎、界面重绘保留组字、切页保留草稿与选区、清空可撤销、HUD 不接管焦点")
+        try checkHUDPosition(overlay.frame)
+        print("通过 · 最小窗口、听写期间锁定引擎、界面重绘保留组字、切页保留草稿与选区、清空可撤销、浮窗避让及焦点")
+    }
+
+    private static func checkHUDPosition(_ panel: NSRect) throws {
+        let marked = NSRange(location: 101, length: "第一行\n下一行".utf16.count)
+        try require(DictationHUD.anchorOffset(in: marked) == marked.length - 1 &&
+                    DictationHUD.anchorOffset(in: NSRange(location: NSNotFound, length: 0)) == 0,
+                    "浮窗没有跟随预编辑末尾")
+        let display = NSRect(x: -1280, y: 32, width: 1280, height: 720)
+        let caret = NSRect(x: -1160, y: 50, width: 1, height: 19)
+        guard let origin = DictationHUD.origin(avoiding: caret, on: display, panel: panel, visible: false)
+        else { throw VoiceError("浮窗在副屏没有找到可用位置") }
+        let shown = NSRect(origin: origin, size: panel.size)
+        try require(display.contains(shown) && !shown.intersects(caret), "浮窗挡住输入位置或超出副屏")
+        let moved = caret.offsetBy(dx: 960, dy: 650)
+        guard let next = DictationHUD.origin(avoiding: moved, on: display, panel: shown, visible: true)
+        else { throw VoiceError("移动光标后浮窗意外隐藏") }
+        let relocated = NSRect(origin: next, size: panel.size)
+        try require(next != origin && display.contains(relocated) && !relocated.intersects(moved),
+                    "浮窗没有避让新的光标位置")
+        try require(DictationHUD.origin(avoiding: caret, on: display, panel: shown, visible: true) == origin,
+                    "光标未接近浮窗时浮窗不应挪动")
+        try require(DictationHUD.origin(avoiding: .zero, on: display, panel: shown, visible: true) == nil,
+                    "缺少光标位置时浮窗未隐藏")
     }
 
     static func renderSettings(_ args: ArraySlice<String>) throws {
@@ -109,9 +135,9 @@ enum UILocalCheck {
         try snapshot(panel, to: args[args.startIndex + 2])
     }
 
-    private static func offlineRuntime() -> VoiceRuntime {
+    private static func offlineRuntime(suite: String = "com.leozhou.shimovoice.offline.\(UUID())") -> VoiceRuntime {
         _ = NSApplication.shared
-        return VoiceRuntime(defaults: UserDefaults(suiteName: "com.leozhou.shimovoice.offline.\(UUID())")!)
+        return VoiceRuntime(defaults: UserDefaults(suiteName: suite)!)
     }
 
     private static func appearance(named name: String) -> NSAppearance? {

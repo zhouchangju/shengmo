@@ -33,8 +33,7 @@ struct SettingsView: View {
     let runtime: VoiceRuntime
     @ObservedObject private var navigation: SettingsNavigation
     @State private var engineExpanded = false
-    @State private var showVocabulary = false
-    @State private var replacementSample = ""
+    @State private var dictionaryWindowGeneration = 0
     @State private var hudEnabled: Bool
     @State private var microphoneAccess = AVCaptureDevice.authorizationStatus(for: .audio)
     @State private var speechAccess = SFSpeechRecognizer.authorizationStatus()
@@ -58,9 +57,7 @@ struct SettingsView: View {
     @State private var key = ""
     @State private var keyStatus = ""
     @State private var permissionStatus = ""
-    @State private var projectsExpanded = false
     @State private var confirmKeyDeletion = false
-    @State private var confirmListDeletion = false
     @State private var usagePeriod = UsagePeriod.today
 
     var body: some View {
@@ -82,7 +79,10 @@ struct SettingsView: View {
                 .disabled(page != .trial)
                 .accessibilityHidden(page != .trial)
 
-                if page != .trial {
+                if page == .words {
+                    DictionaryPage(model: model, palette: palette)
+                        .id(dictionaryWindowGeneration)
+                } else if page != .trial {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
                             Text(page.title)
@@ -92,9 +92,8 @@ struct SettingsView: View {
                             switch page {
                             case .setup: setup
                             case .recognition: recognition
-                            case .words: wordPreferences
                             case .statistics: statistics
-                            case .trial: EmptyView()
+                            case .trial, .words: EmptyView()
                             }
                         }
                         .frame(maxWidth: 790, alignment: .leading)
@@ -112,13 +111,13 @@ struct SettingsView: View {
         .ignoresSafeArea()
         .foregroundStyle(palette.text)
         .tint(palette.ink)
-        .onChange(of: navigation.page) { navigationChanged($0) }
+        .onChange(of: navigation.page) { _ in clearKeyDraft() }
         .onChange(of: model.preferences.provider) { _ in clearKeyDraft() }
         .onChange(of: engineExpanded) { if !$0 { clearKeyDraft() } }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
             if let window = notification.object as? NSWindow, runtime.isSettingsWindow(window) {
                 clearKeyDraft()
-                clearDictionaryPreview()
+                dictionaryWindowGeneration += 1
                 permissionStatus = ""
             }
         }
@@ -208,17 +207,6 @@ struct SettingsView: View {
         guard page != destination else { return }
         runtime.leaveSettingsPage(page)
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { navigation.page = destination }
-    }
-
-    private func navigationChanged(_ destination: SettingsPage) {
-        clearKeyDraft()
-        if destination != .words { clearDictionaryPreview() }
-    }
-
-    private func clearDictionaryPreview() {
-        showVocabulary = false
-        replacementSample = ""
-        confirmListDeletion = false
     }
 
     private var setup: some View {
@@ -381,87 +369,6 @@ struct SettingsView: View {
         .onHover { inside in hoveredEngine = inside ? option : nil }
     }
 
-    private var wordPreferences: some View {
-        let vocabulary = model.preferences.vocabulary
-        return Group {
-            section("常用词") {
-                caption("每行一个词，最多 \(Vocabulary.maxWordLength) 字。项目词优先。")
-                editor($model.preferences.words, label: "常用词", height: 125)
-                DisclosureGroup("查看生效词汇 · \(vocabulary.words.count) / \(Vocabulary.maxWords)", isExpanded: $showVocabulary) {
-                    caption(vocabulary.words.isEmpty ? "暂未添加词汇" : vocabulary.words.joined(separator: "  ·  "))
-                        .textSelection(.enabled).padding(.top, 8)
-                }
-                if vocabulary.invalid > 0 || vocabulary.overLimit > 0 {
-                    Label("已跳过 \(vocabulary.invalid) 个无效词条和 \(vocabulary.overLimit) 个超额词条。",
-                          systemImage: "exclamationmark.circle").font(.callout)
-                }
-            }
-            Divider()
-            section("项目词表") {
-                Picker("当前项目", selection: $model.preferences.activeList) {
-                    Text("仅使用常用词").tag(UUID?.none)
-                    ForEach(model.preferences.lists) { Text($0.name.isEmpty ? "未命名项目" : $0.name).tag(Optional($0.id)) }
-                }
-                if let index = model.preferences.lists.firstIndex(where: { $0.id == model.preferences.activeList }) {
-                    DisclosureGroup("编辑当前项目", isExpanded: $projectsExpanded) {
-                        VStack(alignment: .leading, spacing: 9) {
-                            field("词表名称") {
-                                TextField("词表名称", text: $model.preferences.lists[index].name)
-                            }
-                            field("Fun-ASR vocabulary_id") {
-                                TextField("Fun-ASR vocabulary_id", text: $model.preferences.lists[index].funVocabularyID)
-                            }
-                            editor($model.preferences.lists[index].words, label: "项目词汇", height: 92)
-                        }.padding(.top, 8)
-                    }
-                }
-                HStack {
-                    Button("新建项目词表") {
-                        let list = WordList(name: "项目 \(model.preferences.lists.count + 1)")
-                        var preferences = model.preferences
-                        preferences.lists.append(list)
-                        preferences.activeList = list.id
-                        model.preferences = preferences
-                        projectsExpanded = true
-                    }
-                    Button("取消项目选择") { model.preferences.activeList = nil }
-                        .disabled(model.preferences.activeList == nil)
-                    Button("删除所选词表") { confirmListDeletion = true }
-                        .disabled(model.preferences.selectedList == nil)
-                        .alert("删除所选项目词表？", isPresented: $confirmListDeletion,
-                               presenting: model.preferences.selectedList) { list in
-                            Button("取消", role: .cancel) {}
-                            Button("删除词表", role: .destructive) {
-                                var preferences = model.preferences
-                                preferences.lists.removeAll { $0.id == list.id }
-                                if preferences.activeList == list.id { preferences.activeList = nil }
-                                model.preferences = preferences
-                            }
-                        } message: { list in
-                            Text("将删除「\(list.name.isEmpty ? "未命名项目" : list.name)」的词汇和配置。")
-                        }
-                }
-            }
-            Divider()
-            section("精确替换") {
-                caption("每行一条规则，例如「声莫 => 声墨」。区分大小写，长规则优先，替换只执行一次。")
-                editor($model.preferences.rules, label: "精确替换规则", height: 84)
-                let invalid = invalidRuleLines(model.preferences.rules)
-                if !invalid.isEmpty {
-                    Label("未生效的规则行：\(invalid.map(String.init).joined(separator: "、"))",
-                          systemImage: "exclamationmark.circle").font(.callout)
-                }
-                TextField("输入一段文字预览替换", text: $replacementSample)
-                if !replacementSample.isEmpty {
-                    LabeledContent("预览结果") {
-                        Text(Replacements(model.preferences.rules).apply(replacementSample))
-                            .textSelection(.enabled)
-                    }
-                }
-            }
-        }
-    }
-
     private var statistics: some View {
         Group {
             section("按引擎汇总") {
@@ -593,16 +500,6 @@ struct SettingsView: View {
         }
     }
 
-    private func editor(_ value: Binding<String>, label: String, height: CGFloat) -> some View {
-        TextEditor(text: value).font(.body)
-            .scrollContentBackground(.hidden)
-            .padding(10)
-            .frame(height: height)
-            .background(palette.editorFill, in: RoundedRectangle(cornerRadius: 14))
-            .shadow(color: palette.shadow.opacity(0.07), radius: 7, y: 3)
-            .accessibilityLabel(label)
-    }
-
     private var microphoneLabel: String {
         switch microphoneAccess {
         case .authorized: "已允许"
@@ -647,16 +544,6 @@ struct SettingsView: View {
                     .accessibilityLabel("管理\(title)权限")
             }
         }
-    }
-
-    private func invalidRuleLines(_ rules: String) -> [Int] {
-        rules.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines).enumerated()
-            .compactMap { index, line in
-                guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-                if let separator = line.range(of: "=>"),
-                   !line[..<separator.lowerBound].trimmingCharacters(in: .whitespaces).isEmpty { return nil }
-                return index + 1
-            }
     }
 
     private func requestMicrophone() {

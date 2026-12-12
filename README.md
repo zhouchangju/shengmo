@@ -48,9 +48,11 @@
 
 选用云引擎并开始听写时，所选服务接收音频和配置的词汇提示，服务商可能按量计费。Apple 本机识别要求在设备端处理。应用只持久化设置、用户手写词表及本机汇总指标。音频和听写结果留在会话内存，未读取窗口历史或发送输入框中的原文。应用更新后，macOS 可能会重新请求权限。[Apple 本机识别](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition)、[千问 WebSocket](https://help.aliyun.com/zh/model-studio/qwen-asr-message-websocket-api)、[Fun-ASR WebSocket](https://help.aliyun.com/zh/model-studio/fun-asr-realtime-websocket-api)、[豆包流式识别 2.0 接入必读](https://docs.volcengine.com/docs/doubao-voice/access-must-read-1-1?lang=zh)、[豆包二进制传输协议](https://docs.volcengine.com/docs/doubao-voice/large-model-streaming-automatic-speech-recognition-api-1?lang=zh)
 
-在 **个人词典** 中逐行添加常用词，也可以新建并手动启用一份项目词表。项目词优先，去重后最多使用 100 项。每项最多 40 个字符，含控制字符的词条会被跳过。可从此页删除所选项目词表，删除需要确认。**听写** 显示当前引擎、词表和快捷键。
+打开 **个人词典**，在 **常用词** 或 **项目词表** 中查找词条。输入一个词并按回车或点加号。点词条旁的减号并确认即可删除。使用 **批量编辑** 粘贴多行，每行一个词，保存后保留输入顺序。
 
-逐行填写替换规则，例如 `game have action => GitHub Actions`。页面会标出未生效的规则行，也可以输入一段文字查看替换结果。规则区分大小写，较长的匹配优先，替换结果只处理一遍。英文词可以紧邻中文匹配，但不能命中另一个英文单词的内部。
+在 **项目词表** 中新建或切换项目。展开 **项目设置** 可改名或填入 Fun-ASR vocabulary_id。在 **操作** 中取消选择或删除所选词表。项目词优先，两份词表合并去重后最多使用 100 项。每项最多 40 个字符，含控制字符的词条会被跳过。点 **生效词汇** 查看当前识别所用的词汇。**听写** 显示当前引擎、词表和快捷键。
+
+在 **精确替换** 中逐行填写规则，例如 `game have action => GitHub Actions`。页面会标出未生效的规则行，也可以输入一段文字查看替换结果。规则区分大小写，较长的匹配优先，替换结果只处理一遍。英文词可以紧邻中文匹配，但不能命中另一个英文单词的内部。
 
 ## 用量
 

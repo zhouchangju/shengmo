@@ -60,6 +60,10 @@ public struct Vocabulary {
     public let invalid: Int
     public let overLimit: Int
 
+    static func isValidWord(_ word: String) -> Bool {
+        !word.isEmpty && word.count <= maxWordLength && word.rangeOfCharacter(from: .controlCharacters) == nil
+    }
+
     fileprivate init(project: String, common: String) {
         var seen = Set<String>()
         var valid: [String] = []
@@ -67,7 +71,7 @@ public struct Vocabulary {
         for line in (project + "\n" + common).split(whereSeparator: \.isNewline) {
             let word = line.trimmingCharacters(in: .whitespaces)
             guard !word.isEmpty else { continue }
-            guard word.count <= Self.maxWordLength, word.rangeOfCharacter(from: .controlCharacters) == nil else {
+            guard Self.isValidWord(word) else {
                 invalidCount += 1
                 continue
             }

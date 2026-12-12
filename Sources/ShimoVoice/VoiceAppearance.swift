@@ -181,20 +181,21 @@ struct InkWave: View {
         switch phase {
         case .idle: 1
         case .starting, .finishing: reduceMotion ? 1 : 0.63
-        case .listening: reduceMotion ? 1 : 0.75 + 0.70 * level
+        case .listening: reduceMotion ? 1 : 0.62 + 0.60 * level
         }
     }
 
     var body: some View {
-        WaveCanvas(amplitude: amplitude, dark: dark, compact: compact)
+        WaveCanvas(dark: dark, compact: compact)
             .equatable()
+            .scaleEffect(x: 1, y: amplitude, anchor: UnitPoint(x: 0.5, y: 0.51))
+            .animation(reduceMotion || phase != .listening ? nil : .easeInOut(duration: 0.14), value: amplitude)
             .accessibilityHidden(true)
             .allowsHitTesting(false)
     }
 }
 
 private struct WaveCanvas: View, Equatable {
-    let amplitude: Double
     let dark: Bool
     let compact: Bool
 
@@ -213,7 +214,7 @@ private struct WaveCanvas: View, Equatable {
 
     var body: some View {
         Canvas { context, size in
-            let transform = CGAffineTransform(a: size.width, b: 0, c: 0, d: size.height * amplitude,
+            let transform = CGAffineTransform(a: size.width, b: 0, c: 0, d: size.height,
                                               tx: 0, ty: size.height * 0.51)
             let end = CGPoint(x: size.width, y: 0)
             for band in compact ? Self.compactBands : Self.fullBands {

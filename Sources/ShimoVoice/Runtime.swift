@@ -260,15 +260,16 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
     }
 
     private func positionHUD() {
-        guard let controller = activeController, controller.target?.isCurrent == true,
+        guard let controller = activeController, let target = controller.target, target.isCurrent,
               let client = controller.client() else {
             dictationHUD?.orderOut(nil)
             return
         }
+        let offset = DictationHUD.anchorOffset(in: target.marked)
         var caret = NSRect.zero
-        _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &caret)
+        _ = client.attributes(forCharacterIndex: offset, lineHeightRectangle: &caret)
         let point = NSPoint(x: caret.midX, y: caret.midY)
-        guard caret.height.isFinite, caret.width.isFinite, max(caret.width, caret.height) > 1,
+        guard point.x.isFinite, point.y.isFinite, controller.target === target,
               let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }),
               hudPositionTimer != nil, model.session.phase != .idle else {
             dictationHUD?.orderOut(nil)
@@ -276,15 +277,8 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
         }
         let panel = dictationHUD ?? DictationHUD.makePanel(model: model)
         dictationHUD = panel
-        let frame = screen.visibleFrame
-        let protected = caret.insetBy(dx: -20, dy: -20)
-        if panel.isVisible, frame.contains(panel.frame), !panel.frame.intersects(protected) { return }
-        let edge = panel.frame.size
-        let x = point.x > frame.midX ? frame.minX + 14 : frame.maxX - edge.width - 14
-        let y = point.y > frame.midY ? frame.minY + 14 : frame.maxY - edge.height - 14
-        let origin = NSPoint(x: x, y: y)
-        let proposed = NSRect(origin: origin, size: edge)
-        guard frame.contains(proposed), !proposed.intersects(protected) else {
+        guard let origin = DictationHUD.origin(avoiding: caret, on: screen.visibleFrame,
+                                                panel: panel.frame, visible: panel.isVisible) else {
             panel.orderOut(nil)
             return
         }
