@@ -35,7 +35,7 @@ private final class Composition {
     private enum MarkCoordinates: Equatable {
         case document
         case composition
-        case inline(selectionStart: Int)
+        case inline(selectionStart: Int?)
     }
     private var coordinates: MarkCoordinates?
     private static let automatic = NSRange(location: NSNotFound, length: 0)
@@ -70,7 +70,7 @@ private final class Composition {
         let expected = NSRange(location: originalRange.location, length: draft.utf16.count)
         guard target.marked == expected else { return nil }
         if case .inline(let start) = coordinates {
-            let selected = NSRange(location: start, length: expected.length)
+            let selected = NSRange(location: start ?? expected.location, length: expected.length)
             guard target.selection == selected, target.marked == expected, target.isCurrent else { return nil }
             return expected
         }
@@ -113,14 +113,12 @@ private final class Composition {
         }
         draft = next
         target.mark(next, selected: NSRange(location: next.utf16.count, length: 0), replacing: range)
-        if target.markedTextReadback == .inlineOnly && originalRange.length == 0 {
-            if coordinates == nil {
-                coordinates = .inline(selectionStart: originalRange.location)
-            } else if coordinates == .inline(selectionStart: 0) {
-                let selection = target.selection
-                guard Self.valid(selection), selection.length == next.utf16.count else { return false }
-                coordinates = .inline(selectionStart: selection.location)
-            }
+        if coordinates == .inline(selectionStart: nil) {
+            let selection = target.selection
+            guard Self.valid(selection), selection.length == next.utf16.count else { return false }
+            coordinates = .inline(selectionStart: selection.location)
+        } else if coordinates == nil && target.markedTextReadback == .inlineOnly {
+            coordinates = .inline(selectionStart: originalRange.location == 0 ? nil : originalRange.location)
         } else if coordinates == nil {
             let local = NSRange(location: 0, length: next.utf16.count)
             let relative = target.markedTextReadback == .relativeIfUnreadable && originalRange == NSRange(location: 0, length: 0)
@@ -138,11 +136,18 @@ private final class Composition {
     }
 
     func restore() {
-        defer { draft = nil; coordinates = nil }
+        defer {
+            draft = nil
+            coordinates = nil
+        }
         if let ownMark {
             switch coordinates {
             case .inline:
-                target.mark("", selected: NSRange(location: 0, length: 0), replacing: Self.automatic)
+                if originalRange.length == 0 {
+                    target.mark("", selected: NSRange(location: 0, length: 0), replacing: Self.automatic)
+                } else {
+                    target.insert(original, replacing: Self.automatic)
+                }
             case .composition:
                 guard target.isCurrent, target.selection == ownMark,
                       target.marked == ownMark, target.isCurrent else { return }

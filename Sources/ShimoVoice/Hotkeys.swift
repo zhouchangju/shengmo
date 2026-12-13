@@ -150,7 +150,6 @@ final class Hotkeys {
         }
     }
 
-    // On launch, let the available shortcut work even if an earlier preference is now occupied.
     func load(_ preferences: Preferences) -> String {
         let hold = add(preferences.hold, mode: .hold)
         modes[preferences.hold] = .hold
@@ -162,7 +161,6 @@ final class Hotkeys {
         return [hold, toggle].compactMap { $0 }.joined(separator: " ")
     }
 
-    // Keep existing registrations while staging new chords, including when the roles are exchanged.
     func replace(_ preferences: Preferences, requiring changedMode: InputHandoff.Mode? = nil) -> String? {
         guard preferences.hold != preferences.toggle else { return "与另一项快捷键重复。" }
         let desired: [(Hotkey, InputHandoff.Mode)] = [(preferences.hold, .hold), (preferences.toggle, .toggle)]

@@ -99,6 +99,43 @@ final class CompositionSafetyTests: XCTestCase {
     }
 
     @MainActor
+    func testInlineEditorCanCancelOverAnExistingVerifiedSelection() async throws {
+        let editor = Editor()
+        editor.selection.length = 2
+        editor.usesInlineComposition = true
+        editor.reportsEntireMark = true
+        editor.staleSubstring = "选中"
+        let session = DictationSession()
+        let id = try session.begin(target: editor, config: Preferences().snapshot { nil })
+        session.listening(id)
+        session.receive(.text("好的"), id: id)
+        session.receive(.text("好的，这个是"), id: id)
+        session.cancel()
+        XCTAssertEqual(editor.written, ["好的", "好的，这个是", "选中"])
+        XCTAssertTrue(editor.replacementRanges.allSatisfy { $0.location == NSNotFound })
+    }
+
+    @MainActor
+    func testZeroOffsetRemainsLockedAfterTheSecondInlineRevision() async throws {
+        let editor = Editor()
+        editor.selection = NSRange(location: 0, length: 0)
+        editor.usesInlineComposition = true
+        editor.supportsRelativeMark = true
+        editor.reportsEntireMark = true
+        editor.hidesText = true
+        let session = DictationSession()
+        let id = try session.begin(target: editor, config: Preferences().snapshot { nil })
+        session.listening(id)
+        session.receive(.text("首字"), id: id)
+        session.receive(.text("首字回改"), id: id)
+        XCTAssertEqual(session.phase, .listening)
+        editor.reportedSelectionOrigin = 9
+        session.receive(.text("位置变化"), id: id)
+        session.receive(.completed("不应写入"), id: id)
+        XCTAssertEqual(editor.written, ["首字", "首字回改", "位置变化"])
+    }
+
+    @MainActor
     func testInlineEditorNeverFollowsAnUnrelatedMarkOrSelection() async throws {
         let changes: [(Editor) -> Void] = [
             { $0.selection.location += 1 }, { $0.marked.location += 1 },
