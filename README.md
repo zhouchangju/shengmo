@@ -2,7 +2,19 @@
 
 声墨是原生 macOS 中英语音输入法。说话时，识别结果在当前输入框内更新。结束听写后，声墨提交整段文本。
 
+当前本机构建为 **0.2.2（构建 5）**。默认使用 Apple 本机识别。云引擎需要单独配置密钥。
+
+| 我想做什么 | 从这里开始 |
+| --- | --- |
+| 安装后说第一句话 | [构建与安装](#构建与安装) · [开始听写](#开始听写) |
+| 改键、换引擎或纠正术语 | [更改快捷键](#更改快捷键) · [选择引擎](#选择引擎) · [个人词典](#个人词典) |
+| 检查输入框中断、权限或费用 | [排障指南](docs/troubleshooting.md) · [数据与权限](PRIVACY.md) · [用量](#用量) |
+| 查看版本差异和升级方法 | [变更记录](CHANGELOG.md) · [更新和卸载](#更新和卸载) |
+| 参与开发 | [贡献指南](CONTRIBUTING.md) · [架构说明](docs/architecture.md) · [开发约定](AGENTS.md) |
+
 ## 构建与安装
+
+升级已有安装时，先看[更新和卸载](#更新和卸载)。
 
 在 macOS 13 或更新版本上准备 Swift 5.10 或更新版本。构建使用系统框架和 macOS SDK 提供的 zlib，生成当前 Mac 架构的应用，并做本机 ad hoc 签名。
 
@@ -23,13 +35,9 @@
 ## 开始听写
 
 1. 在 **快捷键与权限 → 权限** 的麦克风一行点 **授权**。使用 Apple 本机引擎时，还需授权语音识别。如果曾拒绝授权，可从对应行打开 **系统设置**。
-2. 要先试用，可在 **听写** 点 **开始听写**，也可以在试用框中打字。切页或关窗会取消框内正在进行的听写，已输入的草稿会留到应用退出。点 **复制** 才会写入剪贴板。点 **清空** 后可以用 **⌘Z** 撤销。
+2. 要先试用，可在 **听写** 点 **开始听写**，也可以在试用框中打字。切页或关窗会取消框内正在进行的听写，已输入的草稿会留到应用退出。听写不会自动改写剪贴板。点 **复制** 可复制整段草稿，选中文字后也可用 ⌘C 或 ⌘X。点 **清空** 后可以用 **⌘Z** 撤销。
 3. 在目标应用的输入框里按住 **⌃⌥空格**，看到菜单栏麦克风图标后说话，松开定稿。连续听写用 **⌃⌥⇧空格**，按一次开始，再按一次定稿。
 4. 按 **Esc** 或从声墨菜单取消听写。可在 **快捷键与权限** 重录两种快捷键，或关闭外部听写浮窗。浮窗显示音量、录音时长和定稿进度，光标位置不可确认时会自动隐藏。
-
-在 **快捷键与权限** 点对应行的键帽或 **更改快捷键**。按住 ⌘、⌃、⌥ 中至少一项，加一个主键，松开主键时保存。也可以单独使用 F1–F20，需让键盘发送标准功能键。单独的修饰键、媒体键和 Esc 不能用作听写快捷键。
-
-录制时点 **取消**、按 **Esc**、切页或离开设置窗口可保留原组合。录制及恢复默认时，系统若报告组合已占用，声墨会保留原绑定。macOS 可能先处理系统保留的按键，遇到这种情况可换一个组合。
 
 从豆包或其他键盘启动听写时，声墨在当前输入框临时接管输入，完成后切回按键前的输入源。如果你中途选了其他键盘，声墨保留你的选择。试用框和已经手动选中声墨的场景可直接听写。
 
@@ -40,6 +48,12 @@
 听写达到时限后停止录音并等待定稿。Apple 本机单次最长 55 秒，云端单次最长 120 秒。
 
 声墨跟随系统切换深浅外观。开启「降低透明度」时，侧栏和操作区使用不透明的渐变与高光。开启「减弱动态效果」时，声波保持静止，听写状态由图标和文字表示。
+
+## 更改快捷键
+
+在 **快捷键与权限** 点对应行的键帽或 **更改快捷键**。按住 ⌘、⌃、⌥ 中至少一项，加一个主键，松开主键时保存。也可以单独使用 F1–F20，需让键盘发送标准功能键。单独的修饰键、媒体键和 Esc 不能用作听写快捷键。
+
+录制时点 **取消**、按 **Esc**、切页或离开设置窗口可保留原组合。录制及恢复默认时，系统若报告组合已占用，声墨会保留原绑定。macOS 可能先处理系统保留的按键，遇到这种情况可换一个组合。
 
 ## 选择引擎
 
@@ -54,11 +68,13 @@
 
 选择云端引擎后，展开 **服务配置与密钥**，用 **保存至钥匙串** 保存密钥。千问和 Fun-ASR 共用一份百炼密钥，豆包使用独立密钥。删除时需确认。若初版曾分别保存两个百炼密钥，声墨优先使用原千问密钥，仅在它缺失时读原 Fun-ASR 密钥。可在设置中重新保存要使用的密钥。[管理百炼北京 API Key](https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key)、[管理豆包 API Key](https://console.volcengine.com/speech/new/setting/apikeys)
 
-选用云引擎并开始听写时，所选服务接收音频和配置的词汇提示，服务商可能按量计费。Apple 本机识别要求在设备端处理。应用只持久化设置、用户手写词表及本机汇总指标。音频和听写结果留在会话内存，未读取窗口历史或发送输入框中的原文。应用更新后，macOS 可能会重新请求权限。[Apple 本机识别](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition)、[千问 WebSocket](https://help.aliyun.com/zh/model-studio/qwen-asr-message-websocket-api)、[Fun-ASR WebSocket](https://help.aliyun.com/zh/model-studio/fun-asr-realtime-websocket-api)、[豆包流式识别 2.0 接入必读](https://docs.volcengine.com/docs/doubao-voice/access-must-read-1-1?lang=zh)、[豆包二进制传输协议](https://docs.volcengine.com/docs/doubao-voice/large-model-streaming-automatic-speech-recognition-api-1?lang=zh)
+选用云引擎并开始听写时，所选服务接收音频和配置的词汇提示，服务商可能按量计费。Apple 本机识别要求在设备端处理。本机保存的内容和各引擎收到的词汇见[数据与权限](PRIVACY.md)。应用更新后，macOS 可能会重新请求权限。[Apple 本机识别](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition)、[千问 WebSocket](https://help.aliyun.com/zh/model-studio/qwen-asr-message-websocket-api)、[Fun-ASR WebSocket](https://help.aliyun.com/zh/model-studio/fun-asr-realtime-websocket-api)、[豆包流式识别 2.0 接入必读](https://docs.volcengine.com/docs/doubao-voice/access-must-read-1-1?lang=zh)、[豆包二进制传输协议](https://docs.volcengine.com/docs/doubao-voice/large-model-streaming-automatic-speech-recognition-api-1?lang=zh)
+
+## 个人词典
 
 打开 **个人词典**，在 **常用词** 或 **项目词表** 中查找词条。输入一个词并按回车或点加号。点词条旁的减号并确认即可删除。使用 **批量编辑** 粘贴多行，每行一个词，保存后保留输入顺序。
 
-在 **项目词表** 中新建或切换项目。展开 **项目设置** 可改名或填入 Fun-ASR vocabulary_id。在 **操作** 中取消选择或删除所选词表。项目词优先，两份词表合并去重后最多使用 100 项。每项最多 40 个字符，含控制字符的词条会被跳过。点 **生效词汇** 查看当前识别所用的词汇。
+在 **项目词表** 中新建或切换项目。展开 **项目设置** 可改名或填入 Fun-ASR 的 `vocabulary_id`。在 **操作** 中取消选择或删除所选词表。项目词优先，两份词表合并去重后最多使用 100 项。每项最多 40 个字符，含控制字符的词条会被跳过。点 **生效词汇** 查看当前识别所用的词汇。
 
 在 **精确替换** 中逐行填写规则，例如 `game have action => GitHub Actions`。页面会标出未生效的规则行，也可以输入一段文字查看替换结果。规则区分大小写，较长的匹配优先，替换结果只处理一遍。英文词可以紧邻中文匹配，但不能命中另一个英文单词的内部。
 
@@ -68,9 +84,9 @@
 
 发送时长只计 WebSocket 成功发送的原始 PCM 字节，排除握手、控制帧和压缩开销。Apple 本机的发送时长为 0。千问按任务记录服务返回的累计输入和输出 Token，缺少的值显示「未返回」。本机保留累计、最多 62 个有记录的自然日汇总，以及上一次听写的数字指标。旧版统计保留在累计，只有原来的次数、采集时长和平均延迟。
 
-参考费用为人民币粗估，未扣除免费额度和资源包，账单以服务商控制台为准。北京 Fun-ASR 按已发送音频 0.00033 元/秒估算。北京千问 Message 每百万输入 Token 6 元、输出 Token 4.5 元，需要两项回执。豆包小时版按已发送音频 1 元/小时估算。豆包并发版、其他地域以及缺少计费依据的听写留空。Apple 本机无云端费用。汇总中的「可估部分」只包含能估算的听写。[阿里云百炼模型价格](https://help.aliyun.com/zh/model-studio/model-pricing)、[豆包语音计费说明](https://docs.volcengine.com/docs/doubao-voice/billing-instructions?lang=zh)
+以下费率来自本版[用量估算代码](Sources/ShengmoCore/Usage.swift)，用于说明本机显示的人民币估算值。估算未扣除免费额度和资源包，账单以服务商控制台为准。北京 Fun-ASR 按已发送音频 0.00033 元/秒估算。北京千问 Message 每百万输入 Token 6 元、输出 Token 4.5 元，需要两项回执。豆包小时版按已发送音频 1 元/小时估算。豆包并发版、其他地域以及缺少计费依据的听写留空。Apple 本机无云端费用。汇总中的「可估部分」只包含能估算的听写。[阿里云百炼模型价格](https://help.aliyun.com/zh/model-studio/model-pricing)、[豆包语音计费说明](https://docs.volcengine.com/docs/doubao-voice/billing-instructions?lang=zh)
 
-## 自检、更新和卸载
+## 自检
 
 ```bash
 swift test
@@ -80,19 +96,17 @@ swift test
 
 `swift test` 检查输入源切换状态、选区安全、词表配置、音频缓存、云协议样例及用量汇总。离线自检核对签名和输入法元数据，使用两个真实 `NSTextView` 检查原位回改、选区、定稿及切焦，并验证合成音频转换。界面自检还检查最小窗口、听写期间引擎锁定、试用框重绘与切页、撤销、浮窗位置及焦点。已安装自检还会读回登记类型、启用和激活状态。这些命令无需麦克风权限、云密钥或付费请求。验证系统输入源、跨应用注入及真实识别需要安装后的手动测试。
 
-构建后可以将设置或浮窗离屏渲染成 PNG。渲染使用隔离偏好，与本机输入源、音频和云服务无关。离屏图不包含真实桌面合成。
+窗口与浮窗的离屏渲染命令见[开发指南](CONTRIBUTING.md#验证窗口和浮窗)。
 
-```bash
-dist/Shengmo.app/Contents/MacOS/Shengmo --render-settings trial light /tmp/shengmo-trial.png
-dist/Shengmo.app/Contents/MacOS/Shengmo --render-settings recognition dark /tmp/shengmo-engines.png --compact
-dist/Shengmo.app/Contents/MacOS/Shengmo --render-hud finishing dark /tmp/shengmo-hud.png
-```
-
-要检查安装版的当前引擎、麦克风权限和两家服务的钥匙串条目，可以单独运行以下命令。它不录音，不联网，也不输出密钥。
+以下命令检查安装版的当前引擎、麦克风权限和两家服务的钥匙串条目。它不录音，不联网，也不输出密钥。
 
 ```bash
 "$HOME/Library/Input Methods/Shengmo.app/Contents/MacOS/Shengmo" --check-access
 ```
+
+该命令请求无交互读取，不验证云端鉴权。百炼只检查共享条目。如果你只保存过旧版 Fun-ASR 密钥，检查可能显示「未保存」，实际听写时仍会尝试使用旧条目。
+
+## 更新和卸载
 
 升级前请先保留试用草稿，切换到日常输入法，从菜单栏退出声墨，再运行构建和安装脚本。安装脚本会识别原来名为 `ShimoVoice.app` 的声墨，并用 `Shengmo.app` 替换它。系统输入源、偏好和钥匙串沿用原标识。首次使用新版时，macOS 可能会再次请求麦克风和钥匙串授权。
 
