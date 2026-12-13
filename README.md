@@ -1,8 +1,18 @@
 # 声墨 Shengmo
 
-声墨是原生 macOS 中英语音输入法。说话时，识别结果在当前输入框内更新。结束听写后，声墨提交整段文本。
+[English](README.en.md) · [版本记录](CHANGELOG.md) · [数据与权限](PRIVACY.md) · [安全报告](SECURITY.md) · [MIT 许可证](LICENSE)
 
-当前本机构建为 **0.2.2（构建 5）**。默认使用 Apple 本机识别。云引擎需要单独配置密钥。
+声墨是一款原生 macOS 中英语音输入法。把光标放进输入框，按住 **⌃⌥空格** 开始听写。识别结果直接在光标处更新，松开后整句定稿，自动切回原来的键盘。
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/dictation.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dictation-dark.gif">
+  <img src="docs/images/dictation-light.gif" width="760" alt="声墨在临时文字中把「给他」回改为 GitHub Actions，然后整句定稿。">
+</picture>
+
+演示使用内置编辑器和模拟识别结果，展示原位回改过程。[查看静态图](docs/images/dictation.png)
+
+**0.3.0-beta.1 · 构建 6**　推荐从源码构建。新安装默认使用 Apple 本机识别。千问、Fun-ASR 和豆包需要自备密钥，可能产生费用。云端听写会发送语音，词典提示默认关闭。
 
 | 我想做什么 | 从这里开始 |
 | --- | --- |
@@ -16,7 +26,7 @@
 
 升级已有安装时，先看[更新和卸载](#更新和卸载)。
 
-在 macOS 13 或更新版本上准备 Swift 5.10 或更新版本。构建使用系统框架和 macOS SDK 提供的 zlib，生成当前 Mac 架构的应用，并做本机 ad hoc 签名。
+在 macOS 13 或更新版本上准备 Swift 5.10 或更新版本和 macOS SDK。在仓库根目录运行以下命令。构建脚本生成当前 Mac 架构的应用，使用本机 ad hoc 签名，未使用 Developer ID 签名或 Apple 公证。
 
 ```bash
 ./scripts/build.sh
@@ -66,15 +76,17 @@
 | Fun-ASR | 与千问共用 API Key、地域和业务空间设置。使用 `fun-asr-realtime`。项目可选填百炼控制台创建的 `vocabulary_id`。项目词和常用词作为领域上下文。 |
 | 豆包语音 2.0 | 在[开通管理](https://console.volcengine.com/speech/new/setting/activate)启用流式语音识别 2.0，填写豆包语音控制台的 API Key。选择已开通的小时版或并发版。声墨开启双向流式和二遍识别，先显示中间结果，再用完整分句复核术语。 |
 
+**向云端发送词典** 是三个云引擎共用的开关。新安装和从旧版首次升级时默认关闭。关闭时不会向云服务提供常用词、项目词或 Fun-ASR 词表 ID。开启前先核对常用词和当前项目。切换云引擎时，此选择会沿用。[查看开关位置](docs/images/cloud-settings.png)
+
 选择云端引擎后，展开 **服务配置与密钥**，用 **保存至钥匙串** 保存密钥。千问和 Fun-ASR 共用一份百炼密钥，豆包使用独立密钥。删除时需确认。若初版曾分别保存两个百炼密钥，声墨优先使用原千问密钥，仅在它缺失时读原 Fun-ASR 密钥。可在设置中重新保存要使用的密钥。[管理百炼北京 API Key](https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key)、[管理豆包 API Key](https://console.volcengine.com/speech/new/setting/apikeys)
 
-选用云引擎并开始听写时，所选服务接收音频和配置的词汇提示，服务商可能按量计费。Apple 本机识别要求在设备端处理。本机保存的内容和各引擎收到的词汇见[数据与权限](PRIVACY.md)。应用更新后，macOS 可能会重新请求权限。[Apple 本机识别](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition)、[千问 WebSocket](https://help.aliyun.com/zh/model-studio/qwen-asr-message-websocket-api)、[Fun-ASR WebSocket](https://help.aliyun.com/zh/model-studio/fun-asr-realtime-websocket-api)、[豆包流式识别 2.0 接入必读](https://docs.volcengine.com/docs/doubao-voice/access-must-read-1-1?lang=zh)、[豆包二进制传输协议](https://docs.volcengine.com/docs/doubao-voice/large-model-streaming-automatic-speech-recognition-api-1?lang=zh)
+选用云引擎并开始听写时，所选服务会接收音频。只有开启词典共享才会附加词汇提示。服务商可能按量计费。Apple 本机识别要求在设备端处理。本机保存的内容和各引擎收到的词汇见[数据与权限](PRIVACY.md)。应用更新后，macOS 可能会重新请求权限。[Apple 本机识别](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition)、[千问 WebSocket](https://help.aliyun.com/zh/model-studio/qwen-asr-message-websocket-api)、[Fun-ASR WebSocket](https://help.aliyun.com/zh/model-studio/fun-asr-realtime-websocket-api)、[豆包流式识别 2.0 接入必读](https://docs.volcengine.com/docs/doubao-voice/access-must-read-1-1?lang=zh)、[豆包二进制传输协议](https://docs.volcengine.com/docs/doubao-voice/large-model-streaming-automatic-speech-recognition-api-1?lang=zh)
 
 ## 个人词典
 
 打开 **个人词典**，在 **常用词** 或 **项目词表** 中查找词条。输入一个词并按回车或点加号。点词条旁的减号并确认即可删除。使用 **批量编辑** 粘贴多行，每行一个词，保存后保留输入顺序。
 
-在 **项目词表** 中新建或切换项目。展开 **项目设置** 可改名或填入 Fun-ASR 的 `vocabulary_id`。在 **操作** 中取消选择或删除所选词表。项目词优先，两份词表合并去重后最多使用 100 项。每项最多 40 个字符，含控制字符的词条会被跳过。点 **生效词汇** 查看当前识别所用的词汇。
+在 **项目词表** 中新建或切换项目。展开 **项目设置** 可改名或填入 Fun-ASR 的 `vocabulary_id`。在 **操作** 中取消选择或删除所选词表。项目词优先，两份词表合并去重后最多使用 100 项。每项最多 40 个字符，含控制字符的词条会被跳过。在 **词汇预览** 中查看合并结果和共享状态。词汇提示不保证识别结果与词条完全一致。[查看词典界面](docs/images/dictionary.png)
 
 在 **精确替换** 中逐行填写规则，例如 `game have action => GitHub Actions`。页面会标出未生效的规则行，也可以输入一段文字查看替换结果。规则区分大小写，较长的匹配优先，替换结果只处理一遍。英文词可以紧邻中文匹配，但不能命中另一个英文单词的内部。
 
@@ -117,3 +129,12 @@ swift test
 ```
 
 卸载脚本停用声墨，再把应用移动到废纸篓。用户偏好和词表保留在本机。
+
+## 参与项目
+
+遇到问题时，请先看[排障指南](docs/troubleshooting.md)。反馈时使用虚构例句。可能涉及录音、凭据或写入错误窗口的问题请[私下报告](SECURITY.md)。
+
+- [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [架构说明](docs/architecture.md)
+- [构建与发布检查](docs/releasing.md) · [第三方组件与服务](THIRD_PARTY_NOTICES.md)
+
+项目源码采用 [MIT 许可证](LICENSE)。使用第三方识别服务需要遵守对应服务的条款。
