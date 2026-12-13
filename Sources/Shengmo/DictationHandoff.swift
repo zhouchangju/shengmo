@@ -1,5 +1,5 @@
 import AppKit
-import ShimoCore
+import ShengmoCore
 
 @MainActor
 final class DictationHandoff {
@@ -200,7 +200,7 @@ final class DictationHandoff {
             cancel("已切换输入源，本次听写已取消。")
         } else if case .returning = state.phase {
             resolveReturn(operation.id, selection: selected)
-        } else if selected == .shimo {
+        } else if selected == .shengmo {
             DispatchQueue.main.async { [weak self] in self?.activateIfReady(operation.id) }
         }
     }
@@ -213,7 +213,7 @@ final class DictationHandoff {
 
     private func selection(for operation: InputHandoff.Operation) -> InputHandoff.Selection {
         guard let selected = InputSource.current?.id else { return .unknown }
-        if selected == applicationID { return .shimo }
+        if selected == applicationID { return .shengmo }
         return selected == operation.originalID ? .original : .other
     }
 

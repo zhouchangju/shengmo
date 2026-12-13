@@ -80,7 +80,7 @@ public struct CloudProtocol {
                 recognition["corpus"] = ["context": context]
             }
             let body = try JSONSerialization.data(withJSONObject: [
-                "user": ["uid": "ShimoVoice"],
+                "user": ["uid": "Shengmo"],
                 "audio": ["format": "pcm", "codec": "raw", "rate": 16_000, "bits": 16, "channel": 1],
                 "request": recognition
             ])

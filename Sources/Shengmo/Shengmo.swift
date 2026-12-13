@@ -1,8 +1,8 @@
 import AppKit
-import ShimoCore
+import ShengmoCore
 
 @main
-struct ShimoVoice {
+struct Shengmo {
     @MainActor
     static func main() {
         let args = CommandLine.arguments.dropFirst()

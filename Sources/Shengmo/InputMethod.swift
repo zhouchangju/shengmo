@@ -1,6 +1,6 @@
 import AppKit
 import InputMethodKit
-import ShimoCore
+import ShengmoCore
 
 @MainActor
 final class IMKTarget: TextTarget {
@@ -91,7 +91,7 @@ final class TextViewTarget: TextTarget {
     }
 }
 
-@objc(ShimoInputController)
+@objc(ShengmoInputController)
 final class VoiceInputController: IMKInputController {
     @MainActor private(set) var target: IMKTarget?
 

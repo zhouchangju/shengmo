@@ -2,7 +2,7 @@ import Foundation
 
 public struct InputHandoff {
     public enum Mode: Equatable { case hold, toggle }
-    public enum Selection: Equatable { case original, shimo, other, unknown }
+    public enum Selection: Equatable { case original, shengmo, other, unknown }
     public enum Ending: Equatable { case none, completed, returnSource, waitForSelection }
 
     public struct Operation: Equatable {
@@ -19,11 +19,11 @@ public struct InputHandoff {
 
     public enum Phase: Equatable {
         case idle, waiting(Operation), recording(Operation), finishing(Operation)
-        case returning(Operation, observedShimo: Bool), restoring(Operation)
+        case returning(Operation, observedShengmo: Bool), restoring(Operation)
     }
 
     public private(set) var phase = Phase.idle
-    private var observedShimo = false
+    private var observedShengmo = false
     private var userChangedSource = false
     public init() {}
 
@@ -37,15 +37,15 @@ public struct InputHandoff {
 
     public mutating func start(_ operation: Operation) {
         guard case .idle = phase else { return }
-        observedShimo = false
+        observedShengmo = false
         userChangedSource = false
         phase = operation.originalID == nil ? .recording(operation) : .waiting(operation)
     }
 
     public mutating func activate(_ id: UUID, selection: Selection, matchingClient: Bool) -> Bool {
         guard case .waiting(let operation) = phase, operation.id == id,
-              selection == .shimo, matchingClient else { return false }
-        observedShimo = true
+              selection == .shengmo, matchingClient else { return false }
+        observedShengmo = true
         phase = .recording(operation)
         return true
     }
@@ -54,9 +54,9 @@ public struct InputHandoff {
         guard let operation, operation.id == id, operation.originalID != nil else { return false }
         switch phase {
         case .waiting, .recording, .finishing:
-            if selection == .shimo {
-                observedShimo = true
-            } else if selection == .other || (selection == .original && observedShimo) {
+            if selection == .shengmo {
+                observedShengmo = true
+            } else if selection == .other || (selection == .original && observedShengmo) {
                 userChangedSource = true
                 return true
             }
@@ -86,7 +86,7 @@ public struct InputHandoff {
         default: return false
         }
         if operation.originalID != nil, canRestore, !userChangedSource {
-            phase = .returning(operation, observedShimo: observedShimo)
+            phase = .returning(operation, observedShengmo: observedShengmo)
         } else {
             phase = .idle
         }
@@ -99,15 +99,15 @@ public struct InputHandoff {
     }
 
     public mutating func resolveReturn(_ id: UUID, selection: Selection, expired: Bool = false) -> Ending {
-        guard case .returning(let operation, let observedShimo) = phase, operation.id == id else { return .none }
+        guard case .returning(let operation, let observedShengmo) = phase, operation.id == id else { return .none }
         switch selection {
-        case .shimo:
+        case .shengmo:
             phase = .restoring(operation)
             return .returnSource
         case .other:
             phase = .idle
             return .completed
-        case .original where observedShimo:
+        case .original where observedShengmo:
             phase = .idle
             return .completed
         case .original, .unknown:

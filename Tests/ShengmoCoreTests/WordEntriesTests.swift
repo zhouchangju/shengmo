@@ -1,5 +1,5 @@
 import XCTest
-import ShimoCore
+import ShengmoCore
 
 final class WordEntriesTests: XCTestCase {
     func testAddingKeepsExistingSpellingWhitespaceAndSeparators() throws {

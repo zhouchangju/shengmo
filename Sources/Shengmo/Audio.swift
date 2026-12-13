@@ -1,5 +1,5 @@
 import AVFoundation
-import ShimoCore
+import ShengmoCore
 import Speech
 
 @MainActor

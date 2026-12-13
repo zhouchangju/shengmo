@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import ShimoCore
+@testable import ShengmoCore
 
 final class UsageTests: XCTestCase {
     private let shanghai = TimeZone(identifier: "Asia/Shanghai")!

@@ -1,6 +1,6 @@
 import AppKit
 import Carbon
-import ShimoCore
+import ShengmoCore
 
 func isSecureEventInputEnabled() -> Bool { IsSecureEventInputEnabled() }
 
@@ -105,7 +105,7 @@ final class Hotkeys {
         let unregister: () -> Void
     }
 
-    private static let signature: OSType = 0x5348494D
+    private static let signature: OSType = 0x53474D4F
     private static let escapeKey = Hotkey(code: UInt32(kVK_Escape), modifiers: 0)
     private var register: ((Hotkey, UInt32) -> Registration)?
     private var handler: EventHandlerRef?

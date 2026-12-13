@@ -1,4 +1,4 @@
-# 声墨 ShimoVoice
+# 声墨 Shengmo
 
 声墨是原生 macOS 中英语音输入法。说话时，识别结果在当前输入框内更新。结束听写后，声墨提交整段文本。
 
@@ -12,13 +12,13 @@
 ./scripts/install.sh
 ```
 
-安装脚本将应用放到 `~/Library/Input Methods/ShimoVoice.app`，向系统登记键盘输入源，再打开声墨设置。用 `./scripts/install.sh --no-open` 可跳过打开设置。
+安装脚本将应用放到 `~/Library/Input Methods/Shengmo.app`，向系统登记键盘输入源，再打开声墨设置。用 `./scripts/install.sh --no-open` 可跳过打开设置。
 
 1. 在声墨设置的 **快捷键与权限** 中点 **打开键盘设置**。
 2. 在 macOS 的 **键盘 → 文本输入 → 编辑** 中点 **＋**。进入 **简体中文**，选择 **声墨**，点 **添加**。
 3. 回到声墨点 **刷新状态**，确认显示 **已启用**。**待命** 表示可以从豆包拼音等日常输入法直接按快捷键听写。
 
-若系统设置没有列出声墨，先关闭键盘设置，运行 `./scripts/doctor.sh --installed` 查看注册状态。重新打开键盘设置后，再在简体中文里查找 **声墨** 或 **ShimoVoice**。若仍是旧输入源，下次登录后再试。要单独启动菜单栏应用，请在终端执行 `open "$HOME/Library/Input Methods/ShimoVoice.app"`。
+若系统设置没有列出声墨，先关闭键盘设置，运行 `./scripts/doctor.sh --installed` 查看注册状态。重新打开键盘设置后，再在简体中文里查找 **声墨** 或 **Shengmo**。若仍是旧输入源，下次登录后再试。要单独启动菜单栏应用，请在终端执行 `open "$HOME/Library/Input Methods/Shengmo.app"`。
 
 ## 开始听写
 
@@ -83,18 +83,20 @@ swift test
 构建后可以将设置或浮窗离屏渲染成 PNG。渲染使用隔离偏好，与本机输入源、音频和云服务无关。离屏图不包含真实桌面合成。
 
 ```bash
-dist/ShimoVoice.app/Contents/MacOS/ShimoVoice --render-settings trial light /tmp/shimovoice-trial.png
-dist/ShimoVoice.app/Contents/MacOS/ShimoVoice --render-settings recognition dark /tmp/shimovoice-engines.png --compact
-dist/ShimoVoice.app/Contents/MacOS/ShimoVoice --render-hud finishing dark /tmp/shimovoice-hud.png
+dist/Shengmo.app/Contents/MacOS/Shengmo --render-settings trial light /tmp/shengmo-trial.png
+dist/Shengmo.app/Contents/MacOS/Shengmo --render-settings recognition dark /tmp/shengmo-engines.png --compact
+dist/Shengmo.app/Contents/MacOS/Shengmo --render-hud finishing dark /tmp/shengmo-hud.png
 ```
 
 要检查安装版的当前引擎、麦克风权限和两家服务的钥匙串条目，可以单独运行以下命令。它不录音，不联网，也不输出密钥。
 
 ```bash
-"$HOME/Library/Input Methods/ShimoVoice.app/Contents/MacOS/ShimoVoice" --check-access
+"$HOME/Library/Input Methods/Shengmo.app/Contents/MacOS/Shengmo" --check-access
 ```
 
-升级时从状态菜单退出声墨，重新运行构建和安装脚本。卸载前，先切到另一个键盘输入源。准备移除密钥时，在退出声墨前对每个使用过的服务点 **删除已存密钥**。
+升级前请先保留试用草稿，切换到日常输入法，从菜单栏退出声墨，再运行构建和安装脚本。安装脚本会识别原来名为 `ShimoVoice.app` 的声墨，并用 `Shengmo.app` 替换它。系统输入源、偏好和钥匙串沿用原标识。首次使用新版时，macOS 可能会再次请求麦克风和钥匙串授权。
+
+卸载前，先切到另一个键盘输入源。准备移除密钥时，在退出声墨前对每个使用过的服务点 **删除已存密钥**。
 
 ```bash
 ./scripts/uninstall.sh

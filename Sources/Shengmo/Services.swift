@@ -2,7 +2,7 @@ import AppKit
 import AVFoundation
 import LocalAuthentication
 import Security
-import ShimoCore
+import ShengmoCore
 import Speech
 
 enum Secrets {

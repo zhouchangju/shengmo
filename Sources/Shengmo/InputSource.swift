@@ -1,6 +1,6 @@
 import Carbon
 import Foundation
-import ShimoCore
+import ShengmoCore
 
 enum InputSource {
     static let doubaoID = "com.bytedance.inputmethod.doubaoime.pinyin"

@@ -1,7 +1,7 @@
 import AppKit
 import Combine
 import InputMethodKit
-import ShimoCore
+import ShengmoCore
 import SwiftUI
 
 @MainActor

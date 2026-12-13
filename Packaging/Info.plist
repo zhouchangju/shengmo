@@ -5,7 +5,7 @@
     <key>CFBundleIdentifier</key>
     <string>com.leozhou.inputmethod.ShimoVoice</string>
     <key>CFBundleExecutable</key>
-    <string>ShimoVoice</string>
+    <string>Shengmo</string>
     <key>CFBundleName</key>
     <string>声墨</string>
     <key>CFBundleDisplayName</key>
@@ -15,11 +15,11 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.1</string>
+    <string>0.2.2</string>
     <key>CFBundleVersion</key>
-    <string>4</string>
+    <string>5</string>
     <key>CFBundleIconFile</key>
-    <string>ShimoVoice.icns</string>
+    <string>Shengmo.icns</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
@@ -35,7 +35,7 @@
     <key>InputMethodConnectionName</key>
     <string>com.leozhou.inputmethod.ShimoVoice_Connection</string>
     <key>InputMethodServerControllerClass</key>
-    <string>ShimoInputController</string>
+    <string>ShengmoInputController</string>
     <key>TISInputSourceID</key>
     <string>com.leozhou.inputmethod.ShimoVoice</string>
     <key>TISIntendedLanguage</key>
@@ -46,6 +46,6 @@
         <string>Latn</string>
     </array>
     <key>tsInputMethodIconFileKey</key>
-    <string>ShimoVoice.icns</string>
+    <string>Shengmo.icns</string>
 </dict>
 </plist>

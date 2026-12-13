@@ -1,6 +1,6 @@
 import AppKit
 import AVFoundation
-import ShimoCore
+import ShengmoCore
 import Speech
 import SwiftUI
 

@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import ShimoCore
+@testable import ShengmoCore
 
 final class CompositionSafetyTests: XCTestCase {
     @MainActor

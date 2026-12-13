@@ -5,22 +5,23 @@ cd "$(dirname "$0")/.."
 [[ $# -eq 0 || ( $# -eq 1 && "$1" == keyboard ) ]] || { echo '用法 ./scripts/build.sh [keyboard]' >&2; exit 2; }
 
 swift build -c release
-binary="$(swift build -c release --show-bin-path)/ShimoVoice"
+binary="$(swift build -c release --show-bin-path)/Shengmo"
 mkdir -p dist
 stage="$(mktemp -d "$PWD/dist/.stage.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
-app="$stage/ShimoVoice.app"
+app="$stage/Shengmo.app"
 contents="$app/Contents"
-mkdir -p "$contents/MacOS" "$contents/Resources" "$stage/ShimoVoice.iconset"
+mkdir -p "$contents/MacOS" "$contents/Resources" "$stage/Shengmo.iconset"
 cp Packaging/Info.plist "$contents/Info.plist"
-install -m 0755 "$binary" "$contents/MacOS/ShimoVoice"
-swift Packaging/make-icon.swift "$stage/ShimoVoice.iconset"
-/usr/bin/iconutil -c icns "$stage/ShimoVoice.iconset" -o "$contents/Resources/ShimoVoice.icns"
+install -m 0755 "$binary" "$contents/MacOS/Shengmo"
+swift Packaging/make-icon.swift "$stage/Shengmo.iconset"
+/usr/bin/iconutil -c icns "$stage/Shengmo.iconset" -o "$contents/Resources/Shengmo.icns"
 /usr/bin/plutil -lint "$contents/Info.plist"
-/usr/bin/codesign --force --sign - --identifier com.leozhou.inputmethod.ShimoVoice "$app"
+identifier="$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$contents/Info.plist")"
+/usr/bin/codesign --force --sign - --identifier "$identifier" "$app"
 /usr/bin/codesign --verify --strict --verbose=2 "$app"
 
-destination="$PWD/dist/ShimoVoice.app"
+destination="$PWD/dist/Shengmo.app"
 if [[ -e "$destination" ]]; then
   mv "$destination" "$stage/previous.app"
 fi

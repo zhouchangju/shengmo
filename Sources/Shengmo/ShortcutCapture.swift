@@ -1,6 +1,6 @@
 import AppKit
 import Carbon
-import ShimoCore
+import ShengmoCore
 
 enum ShortcutInput {
     case modifiers(UInt32, unsupported: Bool = false)

@@ -4,8 +4,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=${1:---offline}
 case "$mode" in
-  --offline) app="$PWD/dist/ShimoVoice.app" ;;
-  --installed) app="$HOME/Library/Input Methods/ShimoVoice.app" ;;
+  --offline)
+    app="$PWD/dist/Shengmo.app"
+    binary="$app/Contents/MacOS/Shengmo"
+    ;;
+  --installed)
+    source ./scripts/installed-app.sh
+    find_installed_app
+    app="$installed"
+    binary="$installed_binary"
+    ;;
   *) echo '用法 ./scripts/doctor.sh [--offline|--installed]' >&2; exit 2 ;;
 esac
 if [[ ! -d "$app" ]]; then
@@ -14,7 +22,7 @@ if [[ ! -d "$app" ]]; then
 fi
 /usr/bin/plutil -lint "$app/Contents/Info.plist"
 /usr/bin/codesign --verify --strict --verbose=2 "$app"
-"$app/Contents/MacOS/ShimoVoice" --self-test
+"$binary" --self-test
 if [[ "$mode" == --installed ]]; then
-  "$app/Contents/MacOS/ShimoVoice" --source-status
+  "$binary" --source-status
 fi

@@ -2,14 +2,14 @@
 import PackageDescription
 
 let package = Package(
-    name: "ShimoVoice",
+    name: "Shengmo",
     platforms: [.macOS(.v13)],
-    products: [.executable(name: "ShimoVoice", targets: ["ShimoVoice"])],
+    products: [.executable(name: "Shengmo", targets: ["Shengmo"])],
     targets: [
         .systemLibrary(name: "CZlib"),
-        .target(name: "ShimoCore", dependencies: ["CZlib"]),
-        .executableTarget(name: "ShimoVoice", dependencies: ["ShimoCore"]),
-        .testTarget(name: "ShimoCoreTests", dependencies: ["ShimoCore"], resources: [.copy("Fixtures")]),
-        .testTarget(name: "ShimoVoiceTests", dependencies: ["ShimoVoice", "ShimoCore"])
+        .target(name: "ShengmoCore", dependencies: ["CZlib"]),
+        .executableTarget(name: "Shengmo", dependencies: ["ShengmoCore"]),
+        .testTarget(name: "ShengmoCoreTests", dependencies: ["ShengmoCore"], resources: [.copy("Fixtures")]),
+        .testTarget(name: "ShengmoTests", dependencies: ["Shengmo", "ShengmoCore"])
     ]
 )

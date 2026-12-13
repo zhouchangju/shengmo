@@ -1,6 +1,6 @@
 import AppKit
 import AVFoundation
-import ShimoCore
+import ShengmoCore
 import Speech
 
 @MainActor
@@ -122,9 +122,9 @@ enum SelfCheck {
         try check(refused && view.hasMarkedText(), "已有组字保留")
         if let identifier = Bundle.main.bundleIdentifier {
             let info = Bundle.main.infoDictionary ?? [:]
-            try check(identifier == applicationID && NSClassFromString("ShimoInputController") === VoiceInputController.self
+            try check(identifier == applicationID && NSClassFromString("ShengmoInputController") === VoiceInputController.self
                       && info["InputMethodConnectionName"] as? String == applicationID + "_Connection"
-                      && info["InputMethodServerControllerClass"] as? String == "ShimoInputController"
+                      && info["InputMethodServerControllerClass"] as? String == "ShengmoInputController"
                       && info["TISInputSourceID"] as? String == applicationID,
                       "输入法包标识与 Objective-C 控制器可解析")
             try check(info["InputMethodType"] == nil && info["tsInputModeListKey"] == nil

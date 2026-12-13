@@ -1,5 +1,5 @@
 import AppKit
-import ShimoCore
+import ShengmoCore
 import SwiftUI
 
 @MainActor

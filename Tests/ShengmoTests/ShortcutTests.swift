@@ -1,8 +1,8 @@
 import AppKit
 import Carbon
 import XCTest
-import ShimoCore
-@testable import ShimoVoice
+import ShengmoCore
+@testable import Shengmo
 
 final class ShortcutTests: XCTestCase {
     private let escape = Hotkey(code: UInt32(kVK_Escape), modifiers: 0)
@@ -205,7 +205,7 @@ final class ShortcutTests: XCTestCase {
     @MainActor
     private func withRuntime(preferences: Preferences = Preferences(),
                              _ test: (VoiceRuntime, Hotkeys, RegistrationBackend, UserDefaults) throws -> Void) rethrows {
-        let name = "ShimoVoiceTests.shortcut." + UUID().uuidString
+        let name = "ShengmoTests.shortcut." + UUID().uuidString
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let model = VoiceAppModel(defaults: defaults)

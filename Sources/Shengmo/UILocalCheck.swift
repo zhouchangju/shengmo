@@ -1,11 +1,11 @@
 import AppKit
-import ShimoCore
+import ShengmoCore
 import SwiftUI
 
 @MainActor
 enum UILocalCheck {
     static func run() throws {
-        let suite = "com.leozhou.shimovoice.offline.\(UUID())"
+        let suite = "com.leozhou.shengmo.offline.\(UUID())"
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let runtime = offlineRuntime(suite: suite)
         let navigation = SettingsNavigation()
@@ -135,7 +135,7 @@ enum UILocalCheck {
         try snapshot(panel, to: args[args.startIndex + 2])
     }
 
-    private static func offlineRuntime(suite: String = "com.leozhou.shimovoice.offline.\(UUID())") -> VoiceRuntime {
+    private static func offlineRuntime(suite: String = "com.leozhou.shengmo.offline.\(UUID())") -> VoiceRuntime {
         _ = NSApplication.shared
         return VoiceRuntime(defaults: UserDefaults(suiteName: suite)!)
     }

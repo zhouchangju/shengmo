@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import ShimoCore
+@testable import ShengmoCore
 
 final class RecognitionTests: XCTestCase {
     private let task = UUID(uuidString: "2bf83b9a-baeb-4fda-8d9a-112233445566")!
@@ -8,7 +8,7 @@ final class RecognitionTests: XCTestCase {
     func testLocalSnapshotDoesNotReadCredentialsAndReplacementsDoNotCascade() throws {
         var prefs = Preferences()
         prefs.words = "声墨\nNeovim"
-        prefs.rules = "声墨 => ShimoVoice\nShimoVoice => 其他\n声 => 音\n.? => !"
+        prefs.rules = "声墨 => Shengmo\nShengmo => 其他\n声 => 音\n.? => !"
         var project = WordList(name: "编辑器")
         project.words = "Neovim\nAppKit"
         prefs.lists = [project]
@@ -16,7 +16,7 @@ final class RecognitionTests: XCTestCase {
         let configuration = try prefs.snapshot { XCTFail("local mode reads credentials"); return nil }
         XCTAssertEqual(configuration.backend.provider, .apple)
         XCTAssertEqual(configuration.hotwords, ["Neovim", "AppKit", "声墨"])
-        XCTAssertEqual(configuration.replacements.apply("声墨说声.?"), "ShimoVoice说音!")
+        XCTAssertEqual(configuration.replacements.apply("声墨说声.?"), "Shengmo说音!")
         prefs.words = "变更"
         XCTAssertEqual(configuration.hotwords, ["Neovim", "AppKit", "声墨"])
     }
