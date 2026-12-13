@@ -7,19 +7,22 @@ final class IMKTarget: TextTarget {
     private let client: IMKTextInput & NSObjectProtocol
     private weak var controller: VoiceInputController?
     let pid: pid_t
+    let markedTextReadback: MarkedTextReadback
     private(set) var writing = false
 
     init?(client: IMKTextInput & NSObjectProtocol, controller: VoiceInputController) {
         guard let front = NSWorkspace.shared.frontmostApplication,
               let identifier = client.bundleIdentifier(), front.bundleIdentifier == identifier else { return nil }
         pid = front.processIdentifier
+        let framework = front.bundleURL?.appendingPathComponent("Contents/Frameworks/Electron Framework.framework")
+        let electron = framework.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        markedTextReadback = electron ? .inlineOnly : .relativeIfUnreadable
         self.client = client
         self.controller = controller
     }
 
     var selection: NSRange { client.selectedRange() }
     var marked: NSRange { client.markedRange() }
-    let supportsRelativeMark = true
     var isCurrent: Bool {
         guard let controller, let runtime = VoiceRuntime.current,
               runtime.activeController === controller, controller.target === self, InputSource.isSelected,

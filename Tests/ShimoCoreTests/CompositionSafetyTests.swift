@@ -10,6 +10,13 @@ final class CompositionSafetyTests: XCTestCase {
         var isCurrent = true
         var reportsEntireMark = false
         var supportsRelativeMark = false
+        var usesInlineComposition = false
+        var markedTextReadback: MarkedTextReadback {
+            if usesInlineComposition { return .inlineOnly }
+            return supportsRelativeMark ? .relativeIfUnreadable : .document
+        }
+        var reportedSelectionOrigin: Int?
+        var staleSubstring: String?
         var hidesText = false
         var replacementRanges: [NSRange] = []
         var written: [String] = []
@@ -19,6 +26,7 @@ final class CompositionSafetyTests: XCTestCase {
 
         func substring(in range: NSRange) -> NSAttributedString? {
             if hidesText { return nil }
+            if let staleSubstring { return NSAttributedString(string: staleSubstring) }
             if let remaining = readsUntilFocusChange {
                 if remaining == 0 {
                     marked = NSRange(location: NSNotFound, length: 0)
@@ -36,6 +44,7 @@ final class CompositionSafetyTests: XCTestCase {
             let start = supportsRelativeMark ? 0 : 2
             marked = NSRange(location: start, length: value.utf16.count)
             selection = reportsEntireMark ? marked : NSRange(location: start + selected.location, length: selected.length)
+            if let reportedSelectionOrigin { selection.location = reportedSelectionOrigin }
         }
 
         func insert(_ value: Any, replacing: NSRange) {
@@ -49,6 +58,66 @@ final class CompositionSafetyTests: XCTestCase {
             if selection.location == 99 { writesAfterFocusChange += 1 }
             text = value
             written.append(value)
+        }
+    }
+
+    @MainActor
+    func testInlineEditorRevisesInsideExistingTextWithoutReplacingTheSuffix() async throws {
+        let editor = Editor()
+        editor.usesInlineComposition = true
+        editor.reportsEntireMark = true
+        editor.staleSubstring = "后文"
+        let session = DictationSession()
+        let id = try session.begin(target: editor, config: Preferences().snapshot { nil })
+        session.listening(id)
+        session.receive(.text("好的"), id: id)
+        editor.hidesText = true
+        session.receive(.text("好的，这个是 GitHub"), id: id)
+        session.stop(id)
+        session.receive(.completed("好的，这个是 GitHub Actions。"), id: id)
+        XCTAssertEqual(editor.written, ["好的", "好的，这个是 GitHub", "好的，这个是 GitHub Actions。"])
+        XCTAssertEqual(editor.replacementRanges, Array(repeating: NSRange(location: NSNotFound, length: 0), count: 3))
+    }
+
+    @MainActor
+    func testInlineEditorReportsDocumentOffsetOnlyAfterSecondRevision() async throws {
+        let editor = Editor()
+        editor.selection = NSRange(location: 0, length: 0)
+        editor.usesInlineComposition = true
+        editor.supportsRelativeMark = true
+        editor.reportsEntireMark = true
+        editor.hidesText = true
+        let session = DictationSession()
+        let id = try session.begin(target: editor, config: Preferences().snapshot { nil })
+        session.listening(id)
+        session.receive(.text("好的"), id: id)
+        editor.reportedSelectionOrigin = 2
+        session.receive(.text("好的这个"), id: id)
+        session.receive(.text("好的，这个是"), id: id)
+        session.receive(.completed("完成"), id: id)
+        XCTAssertEqual(editor.written, ["好的", "好的这个", "好的，这个是", "完成"])
+    }
+
+    @MainActor
+    func testInlineEditorNeverFollowsAnUnrelatedMarkOrSelection() async throws {
+        let changes: [(Editor) -> Void] = [
+            { $0.selection.location += 1 }, { $0.marked.location += 1 },
+            { $0.isCurrent = false }, { $0.selection.length = 0 }
+        ]
+        for change in changes {
+            let editor = Editor()
+            editor.usesInlineComposition = true
+            editor.reportsEntireMark = true
+            editor.hidesText = true
+            let session = DictationSession()
+            let id = try session.begin(target: editor, config: Preferences().snapshot { nil })
+            session.listening(id)
+            session.receive(.text("好的"), id: id)
+            XCTAssertEqual(session.phase, .listening)
+            change(editor)
+            session.receive(.completed("不应写入"), id: id)
+            XCTAssertEqual(editor.written, ["好的"])
+            XCTAssertEqual(session.phase, .idle)
         }
     }
 
