@@ -15,15 +15,16 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
     private var hudPositionTimer: Timer?
     var showsDictationHUD: Bool { defaults.object(forKey: "showDictationHUD") as? Bool ?? true }
 
-    init(model: VoiceAppModel? = nil, defaults: UserDefaults = .standard) {
+    init(model: VoiceAppModel? = nil, defaults: UserDefaults = .standard, keys: Hotkeys? = nil) {
         self.defaults = defaults
         self.model = model ?? VoiceAppModel(defaults: defaults)
+        self.keys = keys ?? Hotkeys()
         super.init()
     }
     private var server: IMKServer?
     weak var activeController: VoiceInputController?
     weak var trialView: TrialTextView?
-    private let keys = Hotkeys()
+    private let keys: Hotkeys
     private var subscriptions = Set<AnyCancellable>()
     private var activationObserver: NSObjectProtocol?
     private var inputSourceObservers: [NSObjectProtocol] = []
@@ -66,22 +67,7 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
         add("退出声墨", action: #selector(quit), to: menu, key: "q")
         statusItem.menu = menu
 
-        keys.didPress = { [weak self] id, pressed in
-            guard let self, !terminationPending else { return }
-            switch id {
-            case 1: handoff.shortcut(.hold, pressed: pressed, directTarget: currentTarget)
-            case 2: handoff.shortcut(.toggle, pressed: pressed, directTarget: currentTarget)
-            case 3: if pressed { cancel() }
-            default: break
-            }
-        }
-        model.$preferences.map { [$0.hold, $0.toggle] }.removeDuplicates().sink { [weak self] shortcuts in
-            guard let self, recordingMonitor == nil else { return }
-            var prefs = Preferences()
-            prefs.hold = shortcuts[0]
-            prefs.toggle = shortcuts[1]
-            model.shortcutStatus = keys.configure(prefs)
-        }.store(in: &subscriptions)
+        _ = shortcutRegistration
         model.$phase.sink { [weak self] phase in
             guard let self else { return }
             handoff.phaseChanged(phase)
@@ -127,7 +113,12 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
         return .terminateLater
     }
 
+    func applicationDidResignActive(_ notification: Notification) {
+        cancelShortcutCapture()
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        cancelShortcutCapture()
         if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
         for observer in inputSourceObservers { DistributedNotificationCenter.default().removeObserver(observer) }
     }
@@ -158,7 +149,7 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
     func isSettingsWindow(_ window: NSWindow) -> Bool { settings === window }
 
     func windowDidResignKey(_ notification: Notification) {
-        if recordingMonitor != nil { stopShortcutCapture() }
+        cancelShortcutCapture()
     }
 
     private func trialTarget() -> TextTarget? {
@@ -231,7 +222,7 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
                 trialView.window?.makeFirstResponder(nil)
             }
         }
-        if recordingMonitor != nil { stopShortcutCapture() }
+        cancelShortcutCapture()
     }
 
     func setDictationHUD(_ enabled: Bool) {
@@ -317,45 +308,101 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
         handoff.shortcut(.toggle, pressed: true, allowBorrow: false, directTarget: trialTarget)
     }
 
+    private lazy var shortcutRegistration: Void = {
+        keys.didPress = { [weak self] action, pressed in
+            guard let self, !terminationPending else { return }
+            switch action {
+            case .dictation(let mode, let shortcut):
+                if model.shortcutCapture != nil {
+                    receiveShortcutInput(pressed ? .down(shortcut, isRepeat: false) : .up(shortcut.code))
+                } else {
+                    handoff.shortcut(mode, pressed: pressed, directTarget: currentTarget)
+                }
+            case .escape:
+                if pressed {
+                    if model.shortcutCapture != nil { cancelShortcutCapture() }
+                    else { cancel() }
+                }
+            }
+        }
+        model.shortcutStatus = keys.load(model.preferences)
+    }()
+
     func captureShortcut(for mode: VoiceAppModel.Mode) {
-        stopShortcutCapture()
+        _ = shortcutRegistration
+        cancelShortcutCapture()
         cancel()
-        keys.clear()
-        model.shortcutStatus = "请按下新组合。至少包含 ⌘、⌃、⌥ 中的一项。Esc 取消。"
-        recordingMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
-            if event.keyCode == 53 {
-                stopShortcutCapture()
-                return nil
+        let capture = ShortcutCapture(mode: mode, previousStatus: model.shortcutStatus)
+        model.shortcutCapture = capture
+        model.shortcutStatus = capture.message
+        recordingMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown, .keyUp]) { [weak self] event in
+            guard let self, let input = ShortcutInput(event: event) else { return event }
+            if let settings, let window = event.window, window !== settings {
+                cancelShortcutCapture()
+                return event
             }
-            guard let shortcut = Hotkey(event: event) else { return nil }
-            let other = mode == .hold ? model.preferences.toggle : model.preferences.hold
-            guard shortcut != other else {
-                model.shortcutStatus = "与另一项快捷键重复，请按其他组合。Esc 取消。"
-                return nil
-            }
-            if mode == .hold { model.preferences.hold = shortcut }
-            else { model.preferences.toggle = shortcut }
-            stopShortcutCapture()
+            receiveShortcutInput(input)
             return nil
+        }
+        if recordingMonitor == nil {
+            finishShortcutCapture(status: "无法开始快捷键录制。请重新打开设置后重试。")
         }
     }
 
+    func receiveShortcutInput(_ input: ShortcutInput) {
+        guard var capture = model.shortcutCapture else { return }
+        switch capture.receive(input) {
+        case .ignored:
+            return
+        case .cancel:
+            cancelShortcutCapture()
+            return
+        case .submit(let shortcut):
+            var preferences = model.preferences
+            if capture.mode == .hold { preferences.hold = shortcut }
+            else { preferences.toggle = shortcut }
+            if let issue = keys.replace(preferences, requiring: capture.mode) {
+                capture.retry(issue)
+            } else {
+                model.preferences = preferences
+                let status = "已保存\(capture.mode.shortcutTitle)快捷键 \(shortcut.label)。"
+                finishShortcutCapture(status: [status, keys.unavailableStatus(preferences)].compactMap { $0 }.joined(separator: " "))
+                return
+            }
+        case .update:
+            break
+        }
+        model.shortcutCapture = capture
+        model.shortcutStatus = capture.message
+    }
+
     func resetShortcuts() {
-        if recordingMonitor != nil { stopShortcutCapture() }
+        _ = shortcutRegistration
+        cancelShortcutCapture()
         let defaults = Preferences()
         var preferences = model.preferences
         preferences.hold = defaults.hold
         preferences.toggle = defaults.toggle
-        model.preferences = preferences
+        if let issue = keys.replace(preferences) {
+            model.shortcutStatus = "无法恢复默认快捷键。\(issue) 已保留当前快捷键。"
+        } else {
+            model.preferences = preferences
+            model.shortcutStatus = "已恢复默认快捷键。"
+        }
     }
 
-    private func stopShortcutCapture() {
+    func cancelShortcutCapture() {
+        guard let capture = model.shortcutCapture else { return }
+        finishShortcutCapture(status: capture.previousStatus)
+    }
+
+    private func finishShortcutCapture(status: String) {
         if let recordingMonitor {
             NSEvent.removeMonitor(recordingMonitor)
             self.recordingMonitor = nil
-            model.shortcutStatus = keys.configure(model.preferences)
         }
+        model.shortcutCapture = nil
+        model.shortcutStatus = status
     }
 
     func refreshSource() {

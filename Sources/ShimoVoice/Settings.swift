@@ -231,7 +231,9 @@ struct SettingsView: View {
                 shortcutRow("连续听写", mode: .toggle, shortcut: model.preferences.toggle)
                 caption("按住说话键，松开即可定稿。连续听写键按第一次开始，按第二次定稿。Esc 取消。")
                 caption("当前引擎单次最长 \(model.preferences.provider.maximumListenSeconds) 秒。达到时限后自动定稿。")
-                if !model.shortcutStatus.isEmpty { caption(model.shortcutStatus) }
+                if model.shortcutCapture == nil, !model.shortcutStatus.isEmpty {
+                    shortcutFeedback
+                }
                 Button("恢复默认快捷键") { runtime.resetShortcuts() }.buttonStyle(.link)
             }
             Divider()
@@ -505,13 +507,47 @@ struct SettingsView: View {
     }
 
     private func shortcutRow(_ title: String, mode: VoiceAppModel.Mode, shortcut: Hotkey) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Keycap(shortcut: shortcut, palette: palette)
-            Button("更改快捷键") { runtime.captureShortcut(for: mode) }
-                .accessibilityLabel("录制\(title)快捷键")
+        let capture = model.shortcutCapture.flatMap { $0.mode == mode ? $0 : nil }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Text(title)
+                Spacer(minLength: 6)
+                if let capture {
+                    Keycap(keys: capture.preview, palette: palette)
+                    Button("取消") { runtime.cancelShortcutCapture() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .accessibilityLabel("取消录制\(title)快捷键")
+                } else {
+                    Button { runtime.captureShortcut(for: mode) } label: {
+                        Keycap(shortcut: shortcut, palette: palette)
+                            .padding(.horizontal, 4)
+                            .frame(minHeight: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(title)快捷键 \(shortcut.label)")
+                    .accessibilityHint("录制新快捷键")
+                    Button("更改快捷键") { runtime.captureShortcut(for: mode) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .accessibilityLabel("更改\(title)快捷键")
+                }
+            }
+            .frame(minHeight: 36)
+            if capture != nil {
+                Text("正在录制\(title)")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(palette.ink)
+                    .accessibilityAddTraits(.isHeader)
+                shortcutFeedback
+            }
         }
+    }
+
+    private var shortcutFeedback: some View {
+        caption(model.shortcutStatus)
+            .accessibilityAddTraits(.updatesFrequently)
     }
 
     private var microphoneLabel: String {

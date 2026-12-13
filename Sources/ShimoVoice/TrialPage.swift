@@ -1,5 +1,4 @@
 import AppKit
-import Carbon
 import ShimoCore
 import SwiftUI
 
@@ -206,14 +205,16 @@ struct TrialPage: View {
 }
 
 struct Keycap: View {
-    let shortcut: Hotkey
+    let keys: [String]
     let palette: InkPalette
 
-    private var keys: [String] {
-        let mask = UInt32(controlKey | optionKey | shiftKey | cmdKey)
-        let modifiers = (shortcut.modifiers & mask).nonzeroBitCount
-        let label = shortcut.label
-        return label.prefix(modifiers).map { String($0) } + [String(label.dropFirst(modifiers))]
+    init(shortcut: Hotkey, palette: InkPalette) {
+        self.init(keys: shortcut.keycaps, palette: palette)
+    }
+
+    init(keys: [String], palette: InkPalette) {
+        self.keys = keys
+        self.palette = palette
     }
 
     var body: some View {
@@ -232,7 +233,7 @@ struct Keycap: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(shortcut.label)
+        .accessibilityLabel(keys.joined(separator: " "))
     }
 }
 

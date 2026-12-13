@@ -97,6 +97,7 @@ final class VoiceAppModel: ObservableObject {
         guard let listeningSince else { return 0 }
         return (listeningEnded ?? ProcessInfo.processInfo.systemUptime) - listeningSince
     }
+    @Published var shortcutCapture: ShortcutCapture?
     @Published var shortcutStatus = ""
     @Published var sourceStatus = ""
 
