@@ -16,7 +16,13 @@
 1. [Runtime.swift](../Sources/Shengmo/Runtime.swift) 把 Carbon 按键事件映射到按住说话、连续听写或取消。录制新快捷键时，事件交给 [ShortcutCapture](../Sources/Shengmo/ShortcutCapture.swift)。
 2. [DictationHandoff.swift](../Sources/Shengmo/DictationHandoff.swift) 检查权限与安全键盘输入。试用编辑器和已经连接的声墨客户端可以直接开始。其他应用需要记录原输入源、前台进程和窗口。
 3. [InputSource.swift](../Sources/Shengmo/InputSource.swift) 通过 TIS 选择声墨。InputMethodKit 激活匹配客户端后，声墨再次核对焦点。等待期间，按住说话模式松键即取消，连续听写模式再次按键才取消。切换窗口或连接超时也会取消启动。
-4. [Services.swift](../Sources/Shengmo/Services.swift) 读取所选引擎所需的钥匙串条目，用 [Preferences.snapshot](../Sources/ShengmoCore/Configuration.swift) 固定本次引擎、词汇和替换规则。准备到定稿期间，用户不能切换引擎。
+4. [Services.swift](../Sources/Shengmo/Services.swift) 读取所选引擎所需的钥匙串条目，用 [Preferences.snapshot](../Sources/ShengmoCore/Configuration.swift) 固定本次引擎、词汇和替换规则。准备到定稿期间，用户不能切换引擎或改变词典共享设置。
+
+## 词典共享边界
+
+配置快照把保存在本机的词表转换成本次识别可用的参数。Apple 本机直接使用有效词汇。对三个云引擎，快照只有在用户开启共享时才包含热词。Fun-ASR 的项目词表 ID 受同一个开关控制。协议编码器只读快照，不能从当前偏好重新取词。旧数据中没有开关时按关闭处理。
+
+精确替换始终在收到文本后执行。它不依赖热词提示，也不需要云端拿到替换规则。
 
 ## 音频与返回结果
 

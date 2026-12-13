@@ -151,6 +151,11 @@ final class VoiceAppModel: ObservableObject {
         preferences.provider = provider
     }
 
+    func setCloudDictionarySharing(_ enabled: Bool) {
+        guard phase == .idle, preferences.sendDictionaryToCloud != enabled else { return }
+        preferences.sendDictionaryToCloud = enabled
+    }
+
     func checkReadiness() throws {
         guard !isSecureEventInputEnabled() else {
             throw VoiceError("系统正在使用安全键盘输入，听写不可用。")

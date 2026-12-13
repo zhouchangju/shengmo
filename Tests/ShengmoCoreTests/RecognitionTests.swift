@@ -17,8 +17,85 @@ final class RecognitionTests: XCTestCase {
         XCTAssertEqual(configuration.backend.provider, .apple)
         XCTAssertEqual(configuration.hotwords, ["Neovim", "AppKit", "声墨"])
         XCTAssertEqual(configuration.replacements.apply("声墨说声.?"), "Shengmo说音!")
+        prefs.sendDictionaryToCloud = true
+        let enabled = try prefs.snapshot { XCTFail("local mode reads credentials"); return nil }
+        XCTAssertEqual(enabled.hotwords, configuration.hotwords)
+        XCTAssertEqual(enabled.replacements.apply("声墨说声.?"), "Shengmo说音!")
         prefs.words = "变更"
         XCTAssertEqual(configuration.hotwords, ["Neovim", "AppKit", "声墨"])
+    }
+
+    func testLegacyPreferencesKeepAllValuesWithCloudDictionaryOff() throws {
+        let legacy = Data("""
+        {
+          "provider":"fun", "appleLanguage":"en-US", "workspace":"demo", "region":"ap-southeast-1",
+          "doubaoResource":"volc.seedasr.sauc.concurrent", "polish":true, "words":"Swift",
+          "rules":"Swift => SWIFT", "lists":[{"id":"\(task)","name":"Demo","words":"AppKit","funVocabularyID":"demo-id"}],
+          "activeList":"\(task)", "hold":{"code":1,"modifiers":2048}, "toggle":{"code":2,"modifiers":4096}
+        }
+        """.utf8)
+        var prefs = try JSONDecoder().decode(Preferences.self, from: legacy)
+        var expected = Preferences()
+        expected.provider = .fun
+        expected.appleLanguage = .english
+        expected.workspace = "demo"
+        expected.region = .singapore
+        expected.doubaoResource = .concurrent
+        expected.polish = true
+        expected.words = "Swift"
+        expected.rules = "Swift => SWIFT"
+        var project = WordList(name: "Demo")
+        project.id = task
+        project.words = "AppKit"
+        project.funVocabularyID = "demo-id"
+        expected.lists = [project]
+        expected.activeList = task
+        expected.hold = Hotkey(code: 1, modifiers: 2048)
+        expected.toggle = Hotkey(code: 2, modifiers: 4096)
+        XCTAssertEqual(prefs, expected)
+
+        XCTAssertFalse(Preferences().sendDictionaryToCloud)
+        for enabled in [true, false] {
+            prefs.sendDictionaryToCloud = enabled
+            expected.sendDictionaryToCloud = enabled
+            let saved = try JSONEncoder().encode(prefs)
+            prefs = try JSONDecoder().decode(Preferences.self, from: saved)
+            XCTAssertEqual(prefs, expected)
+        }
+    }
+
+    func testCloudDictionaryOffOmitsVocabularyAndStillSendsAudio() throws {
+        var prefs = Preferences()
+        prefs.words = "Swift"
+        prefs.rules = "Swift => SWIFT"
+        var project = WordList(name: "Demo")
+        project.words = "AppKit"
+        project.funVocabularyID = "demo-id"
+        prefs.lists = [project]
+        prefs.activeList = project.id
+
+        let pcm = Data([1, 2])
+        for provider in [Provider.qwen, .fun, .doubao] {
+            prefs.provider = provider
+            let config = try prefs.snapshot { "fake-key" }
+            XCTAssertEqual(config.replacements.apply("Swift"), "SWIFT")
+            var wire = CloudProtocol(config: config, taskID: task)
+            if provider == .doubao {
+                let body = try outgoingPayload(wire.start(), header: [0x11, 0x11, 0x11, 0], sequence: 1)
+                let request = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+                let options = try XCTUnwrap(request["request"] as? [String: Any])
+                XCTAssertNil(options["corpus"])
+                XCTAssertEqual(try outgoingPayload(wire.audio(pcm), header: [0x11, 0x21, 0x11, 0], sequence: 2), pcm)
+            } else {
+                let payload = try XCTUnwrap(try object(wire.start())["payload"] as? [String: Any])
+                let parameters = try XCTUnwrap(payload["parameters"] as? [String: Any])
+                let input = try XCTUnwrap(payload["input"] as? [String: Any])
+                XCTAssertNil(parameters["vocabulary"])
+                XCTAssertNil(parameters["vocabulary_id"])
+                XCTAssertTrue(input.isEmpty)
+                XCTAssertEqual(try wire.audio(pcm), .binary(pcm))
+            }
+        }
     }
 
     func testCloudConfigurationValidatesKeyAndRestrictsTheWorkspaceHostname() throws {
@@ -74,6 +151,7 @@ final class RecognitionTests: XCTestCase {
         prefs.provider = .qwen
         prefs.workspace = "llm-12345"
         prefs.words = "声墨\nInputMethodKit"
+        prefs.sendDictionaryToCloud = true
         let wire = CloudProtocol(config: try prefs.snapshot { "fake-key" }, taskID: task)
         let request = try object(wire.start())
         let payload = try XCTUnwrap(request["payload"] as? [String: Any])
@@ -112,8 +190,9 @@ final class RecognitionTests: XCTestCase {
         prefs.provider = .fun
         prefs.workspace = "llm-12345"
         prefs.words = "Swift\n声墨"
+        prefs.sendDictionaryToCloud = true
         var project = WordList(name: "项目")
-        project.funVocabularyID = "vocab-demo"
+        project.funVocabularyID = " vocab-demo "
         prefs.lists = [project]
         prefs.activeList = project.id
         var wire = CloudProtocol(config: try prefs.snapshot { "fake-key" }, taskID: task)
@@ -184,6 +263,7 @@ final class RecognitionTests: XCTestCase {
         var prefs = Preferences()
         prefs.provider = .doubao
         prefs.words = "声墨"
+        prefs.sendDictionaryToCloud = true
         var wire = CloudProtocol(config: try prefs.snapshot { "fake-key" }, taskID: task)
         let request = try wire.request()
         XCTAssertEqual(request.url?.path, "/api/v3/sauc/bigmodel_async")

@@ -154,7 +154,7 @@ extension Provider {
         switch self {
         case .apple: "在此 Mac 上识别"
         case .qwen: "阿里云 · 即时热词"
-        case .fun: "阿里云 · 项目词汇"
+        case .fun: "阿里云 · 实时识别"
         case .doubao: "火山引擎 · 双遍识别"
         }
     }

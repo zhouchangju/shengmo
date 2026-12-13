@@ -103,6 +103,7 @@ struct DictionaryPage: View {
                         projectField("Fun-ASR vocabulary_id", projectField(list.id, \.funVocabularyID))
                     }
                     .padding(.top, 7)
+                    note("使用 Fun-ASR 并开启「向云端发送词典」时，才会发送这个 ID。")
                 }
                 WordEditor(words: projectField(list.id, \.words), kind: "项目词", palette: palette)
                     .id(list.id)
@@ -159,22 +160,26 @@ struct DictionaryPage: View {
 
     private var vocabularyFooter: some View {
         let vocabulary = model.preferences.vocabulary
+        let provider = model.preferences.provider
+        let use = provider == .apple ? "Apple 本机识别会使用这些词"
+            : model.preferences.sendDictionaryToCloud ? "云端词典发送已开启" : "云端词典发送已关闭"
         return VStack(alignment: .leading, spacing: 8) {
             Divider()
             HStack {
-                note("项目词优先")
+                note(use)
                 Spacer(minLength: 8)
                 Button {
                     showVocabulary.toggle()
                 } label: {
-                    Label("生效词汇 \(vocabulary.words.count) / \(Vocabulary.maxWords)", systemImage: "eye")
+                    Label("词汇预览 \(vocabulary.words.count) / \(Vocabulary.maxWords)", systemImage: "eye")
                         .font(.callout.monospacedDigit())
                 }
-                .help("查看识别时使用的词汇")
-                .accessibilityLabel("查看生效词汇，\(vocabulary.words.count) 项，上限 \(Vocabulary.maxWords) 项")
+                .help("预览合并去重后的词汇。项目词优先。")
+                .accessibilityLabel("查看词汇预览，\(vocabulary.words.count) 项，上限 \(Vocabulary.maxWords) 项")
                 .popover(isPresented: $showVocabulary, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 9) {
-                        Text("生效词汇").font(.headline).accessibilityAddTraits(.isHeader)
+                        Text("词汇预览").font(.headline).accessibilityAddTraits(.isHeader)
+                        note("项目词优先。\(use)。")
                         if vocabulary.words.isEmpty {
                             note("暂未添加词汇")
                         } else {

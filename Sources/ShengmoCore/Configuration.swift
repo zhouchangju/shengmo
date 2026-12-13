@@ -90,6 +90,7 @@ public struct Preferences: Codable, Equatable {
     public var region = AliRegion.beijing
     public var doubaoResource = DoubaoResource.duration
     public var polish = false
+    public var sendDictionaryToCloud = false
     public var words = ""
     public var rules = ""
     public var lists: [WordList] = []
@@ -98,6 +99,23 @@ public struct Preferences: Codable, Equatable {
     public var toggle = Hotkey(code: 49, modifiers: 0x1A00)
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        provider = try values.decode(Provider.self, forKey: .provider)
+        appleLanguage = try values.decode(AppleLanguage.self, forKey: .appleLanguage)
+        workspace = try values.decode(String.self, forKey: .workspace)
+        region = try values.decode(AliRegion.self, forKey: .region)
+        doubaoResource = try values.decode(DoubaoResource.self, forKey: .doubaoResource)
+        polish = try values.decode(Bool.self, forKey: .polish)
+        sendDictionaryToCloud = try values.decodeIfPresent(Bool.self, forKey: .sendDictionaryToCloud) ?? false
+        words = try values.decode(String.self, forKey: .words)
+        rules = try values.decode(String.self, forKey: .rules)
+        lists = try values.decode([WordList].self, forKey: .lists)
+        activeList = try values.decodeIfPresent(UUID.self, forKey: .activeList)
+        hold = try values.decode(Hotkey.self, forKey: .hold)
+        toggle = try values.decode(Hotkey.self, forKey: .toggle)
+    }
 
     public var selectedList: WordList? { lists.first { $0.id == activeList } }
 
@@ -131,11 +149,13 @@ public struct Preferences: Codable, Equatable {
                 }
                 backend = provider == .qwen
                     ? .qwen(url: url, key: secret, polish: polish)
-                    : .fun(url: url, key: secret, vocabularyID: selectedList?.funVocabularyID
-                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+                    : .fun(url: url, key: secret, vocabularyID: sendDictionaryToCloud
+                        ? selectedList?.funVocabularyID.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        : "")
             }
         }
-        return RecognitionConfiguration(backend: backend, hotwords: vocabulary.words,
+        let hotwords = provider == .apple || sendDictionaryToCloud ? vocabulary.words : []
+        return RecognitionConfiguration(backend: backend, hotwords: hotwords,
                                         replacements: Replacements(rules))
     }
 }

@@ -27,9 +27,13 @@ enum UILocalCheck {
         let id = try session.begin(target: target, config: config)
         runtime.model.selectProvider(.qwen)
         try require(runtime.model.preferences.provider == .apple, "准备听写时误切换了引擎")
+        runtime.model.setCloudDictionarySharing(true)
+        try require(!runtime.model.preferences.sendDictionaryToCloud, "准备听写时误开启了云端词典")
         session.listening(id)
         runtime.model.selectProvider(.doubao)
         try require(runtime.model.preferences.provider == .apple, "听写中误切换了引擎")
+        runtime.model.setCloudDictionarySharing(true)
+        try require(!runtime.model.preferences.sendDictionaryToCloud, "听写中误开启了云端词典")
         session.receive(.text("新草稿"), id: id)
         try require(editor.hasMarkedText() && editor.string == "在新草稿中输入", "试用框没有显示实时组字")
         runtime.model.status = "检查界面更新"
@@ -39,9 +43,17 @@ enum UILocalCheck {
         session.stop(id)
         runtime.model.selectProvider(.fun)
         try require(runtime.model.preferences.provider == .apple, "定稿时误切换了引擎")
+        runtime.model.setCloudDictionarySharing(true)
+        try require(!runtime.model.preferences.sendDictionaryToCloud, "定稿时误开启了云端词典")
         session.cancel()
         runtime.model.selectProvider(.qwen)
         try require(runtime.model.preferences.provider == .qwen, "结束后无法切换引擎")
+        runtime.model.setCloudDictionarySharing(true)
+        try require(runtime.model.preferences.sendDictionaryToCloud, "结束后无法开启云端词典")
+        let defaults = UserDefaults(suiteName: suite)!
+        try require(VoiceAppModel(defaults: defaults).preferences.sendDictionaryToCloud, "重新加载后丢失云端词典开启状态")
+        runtime.model.setCloudDictionarySharing(false)
+        try require(!VoiceAppModel(defaults: defaults).preferences.sendDictionaryToCloud, "重新加载后丢失云端词典关闭状态")
         runtime.model.selectProvider(.apple)
         try require(editor.string == "在声墨中输入" && editor.selectedRange() == selection,
                     "取消听写后没有恢复试用草稿和选区")
@@ -70,7 +82,7 @@ enum UILocalCheck {
         try require(overlay.ignoresMouseEvents && !overlay.canBecomeKey && !overlay.canBecomeMain && !overlay.isVisible,
                     "听写浮窗可能抢占焦点或覆盖鼠标操作")
         try checkHUDPosition(overlay.frame)
-        print("通过 · 最小窗口、听写期间锁定引擎、界面重绘保留组字、切页保留草稿与选区、清空可撤销、浮窗避让及焦点")
+        print("通过 · 最小窗口、听写期间锁定引擎和云端词典、界面重绘保留组字、切页保留草稿与选区、清空可撤销、浮窗避让及焦点")
     }
 
     private static func checkHUDPosition(_ panel: NSRect) throws {

@@ -287,7 +287,12 @@ struct SettingsView: View {
                     caption("所选语言需支持此 Mac 上的本机识别。使用前请在「快捷键与权限」授权语音识别。")
                 }
             } else {
-                caption("听写时，音频和启用词表提示会发送给所选服务，可能按量计费。")
+                Toggle("向云端发送词典", isOn: Binding(
+                    get: { model.preferences.sendDictionaryToCloud },
+                    set: { model.setCloudDictionarySharing($0) }
+                ))
+                .disabled(model.phase != .idle)
+                caption("三个云引擎共用此开关。开启后会发送常用词和项目词，Fun-ASR 还会收到已配置的词表 ID。关闭后仍会发送听写音频，可能按量计费。")
                 DisclosureGroup("服务配置与密钥", isExpanded: $engineExpanded) {
                     VStack(alignment: .leading, spacing: 12) {
                         if isDoubao {
@@ -308,7 +313,7 @@ struct SettingsView: View {
                                 Toggle("开启千问润色", isOn: $model.preferences.polish)
                                 caption("润色会去除语气词，并可能改写表达。")
                             } else {
-                                caption("可在项目词表中填写已在百炼创建的 Fun-ASR vocabulary_id。启用的本机词表会作为领域词汇上下文。")
+                                caption("开启词典发送后，Fun-ASR 会接收领域词汇和当前项目配置的 vocabulary_id。")
                             }
                         }
                         Divider()
