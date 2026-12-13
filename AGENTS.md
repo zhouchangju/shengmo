@@ -19,6 +19,7 @@
 - 选区和标记范围按 UTF-16 计数。保留普通文本框与 Electron 的不同读回方式。拒绝把上一次会话的迟到结果写入新会话。
 - 仅在声墨借用输入源后归还。用户中途手动选择的键盘优先。快捷键注册成功后才保存偏好。
 - 保持 `Packaging/Info.plist` 中的输入源标识、连接名、控制器类名和 Swift 入口一致。历史标识 `com.leozhou.inputmethod.ShimoVoice` 关联已安装输入源、偏好和钥匙串，不能随品牌名一起替换。
+- 从旧偏好升级时默认关闭云端词典。只在配置快照入口决定是否传递热词与词表 ID。修改服务协议时检查开关两种状态下的实际请求。
 - 不在仓库、日志或测试快照中记录 API Key、语音、真实输入框内容或私人词表。测试使用合成数据。提交豆包样例时维护 [样例说明](Tests/ShengmoCoreTests/Fixtures/README.md)。
 
 ## 验证与交付
@@ -28,6 +29,8 @@ swift test --jobs 3
 ./scripts/build.sh
 ./scripts/doctor.sh --offline
 ```
+
+改动分发流程时执行 `./scripts/package-release.sh`，核对签名、路径检查和解压结果，详见[发布检查](docs/releasing.md)。不要上传整个 `dist/`。
 
 修改了打包脚本或输入法元数据时，从签名后的 `dist/Shengmo.app` 验证。界面、快捷键和跨应用操作按[开发指南](CONTRIBUTING.md)补测。报告中分开写明单测、模拟回调和真人听写各自覆盖的范围。
 

@@ -2,6 +2,12 @@
 
 在 macOS 13 或更高版本上使用 Swift 5.10 或更高版本。需要包含 macOS SDK 的开发工具、SwiftPM、`iconutil` 和 `codesign`。下列命令均在仓库根目录运行。安装与卸载见 [README](README.md)。
 
+## 从哪里开始
+
+可以先补一个宿主兼容性用例、一份合成协议样例或一条明确的排障步骤。欢迎用中文或英文提交。遵守[社区行为准则](CODE_OF_CONDUCT.md)。疑似安全问题请[私下报告](SECURITY.md)。
+
+提交贡献前，确认你有权以项目的 [MIT 许可证](LICENSE) 提供改动。引用第三方代码或素材时，说明上游链接、版本、许可证与本地修改，按需补充[第三方说明](THIRD_PARTY_NOTICES.md)。不要提交雇主内部接口、真实词表、录音或控制台截图。
+
 ## 改动前
 
 1. 运行 `git status --short`，确认已有改动的范围。
@@ -45,6 +51,7 @@ printf '%s\n' "$out"
 | 选区 | 用键盘选中可恢复的两个字，听写后按 Esc。确认原文恢复。再测试宿主无法报告选区的情况，记录限制 |
 | 改键 | 两组快捷键分别改一次。尝试重复或被占用的组合，再按 Esc，确认原键仍有效。退出重开后复查 |
 | 界面 | 在最小窗口和深浅外观下检查录制提示、草稿切页、清空撤销和引擎锁定。外部浮窗不能抢占焦点 |
+| 词典共享 | 确认旧偏好能完整读取且共享关闭。检查三种云请求中的词条和词表 ID，确认开关关闭时本机替换仍生效 |
 | 统计 | 检查成功、取消和失败会话。采集量、成功发送量和服务端计量应分别记录 |
 
 ## 提交与版本
@@ -53,3 +60,13 @@ printf '%s\n' "$out"
 - 用户可见的变化写入 [CHANGELOG](CHANGELOG.md)。修复递增补丁版本，新增能力递增次版本。仅整理文档时保留当前应用版本。
 - 打包前核对 [Info.plist](Packaging/Info.plist) 的 `CFBundleShortVersionString` 与 `CFBundleVersion`。每次交付新构建时递增构建号。
 - 区分本机签名、安装实测和公开分发。构建脚本不执行开发者签名、公证或发布。
+
+## 提交 Pull Request
+
+一份 PR 聚焦一个可验证的变化。写明复现步骤、修改后的预期结果、实跑命令和未覆盖场景。涉及界面时，请附上不含私人内容的前后对比图。
+
+[macOS CI](.github/workflows/ci.yml) 在 GitHub 执行离线测试和打包检查。它不需要云服务密钥，也不安装输入源或公开上传应用。具体的本地验证和校验和复核见[发布检查](docs/releasing.md)。
+
+### Contributing in English
+
+English reports and patches are welcome. Use synthetic input and include the macOS version, host app, trigger and observed result. Run `swift test --jobs 3`, `./scripts/build.sh` and `./scripts/doctor.sh --offline`. For packaging changes, also run `./scripts/package-release.sh`. State what you did not test. Only contribute material you can share under MIT. Follow the [code of conduct](CODE_OF_CONDUCT.md) and [report security issues privately](SECURITY.md#reporting-in-english).

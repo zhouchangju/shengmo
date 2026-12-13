@@ -4,10 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $# -eq 0 || ( $# -eq 1 && "$1" == keyboard ) ]] || { echo '用法 ./scripts/build.sh [keyboard]' >&2; exit 2; }
 
-swift build -c release
-binary="$(swift build -c release --show-bin-path)/Shengmo"
-mkdir -p dist
-stage="$(mktemp -d "$PWD/dist/.stage.XXXXXX")"
+build_root="${SHENGMO_BUILD_ROOT:-$PWD}"
+options=(-c release --scratch-path "$build_root/.build" -Xswiftc -gnone)
+swift build "${options[@]}"
+binary="$(swift build "${options[@]}" --show-bin-path)/Shengmo"
+mkdir -p "$build_root/dist"
+stage="$(mktemp -d "$build_root/dist/.stage.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 app="$stage/Shengmo.app"
 contents="$app/Contents"
@@ -21,7 +23,7 @@ identifier="$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$contents/In
 /usr/bin/codesign --force --sign - --identifier "$identifier" "$app"
 /usr/bin/codesign --verify --strict --verbose=2 "$app"
 
-destination="$PWD/dist/Shengmo.app"
+destination="$build_root/dist/Shengmo.app"
 if [[ -e "$destination" ]]; then
   mv "$destination" "$stage/previous.app"
 fi
