@@ -1,0 +1,65 @@
+name: 故障反馈 · Bug report
+description: 复现听写、输入源、快捷键或安装问题
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        如涉及密钥泄漏、非预期录音或隐私风险，请改用私密安全报告渠道。
+        本表单将公开。请使用虚构例句，并隐藏用户名、路径和业务空间 ID。
+  - type: input
+    id: version
+    attributes:
+      label: 声墨版本与来源
+      placeholder: "例如 0.3.0-beta.1，从源码构建"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: macOS 版本和芯片
+      placeholder: "例如 macOS 26，Apple Silicon"
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: 目标应用与输入框类型
+      description: 可写应用版本、普通文本框或富文本框。不要填写文档名、网址或会话标题。
+  - type: dropdown
+    id: engine
+    attributes:
+      label: 识别引擎
+      options:
+        - Apple 本机
+        - 千问语音
+        - Fun-ASR
+        - 豆包语音
+        - 与引擎无关或不确定
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 起始输入法、触发方式、光标位置、松键顺序。说明声墨试用框和空白输入框是否也能复现。
+      placeholder: |
+        1. 在独立文档中输入「前文后文」，将光标放在中间。
+        2. 按住 Control + Option + 空格。
+        3. 说一句测试文字，再松开组合键。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期结果和实际结果
+      description: 写明脱敏后的菜单栏提示、是否出现临时文字、是否恢复原输入法。无需完整日志。
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 公开前检查
+      options:
+        - label: 已移除密钥、授权头、私人词表、录音和真实输入内容。
+          required: true

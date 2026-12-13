@@ -1,0 +1,23 @@
+name: 功能建议 · Feature request
+description: 描述一个想用声墨完成的具体任务
+title: "[Feature] "
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: 你想完成什么？
+      description: 请用虚构内容描述使用场景、现在的做法和遇到的困难。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 怎样才算解决？
+      description: 给出一次操作和可以观察到的结果。
+    validations:
+      required: true
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: 约束或替代方案
+      description: 例如离线使用、辅助功能、目标应用、成本或额外权限。不要提交真实凭据和个人数据。
