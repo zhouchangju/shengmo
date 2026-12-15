@@ -296,7 +296,7 @@ struct SettingsView: View {
                             .disabled(model.credentialBusy || model.phase != .idle || !model.needsCredential)
                         caption(model.credentialStatus(for: service))
                     }
-                    caption("请用日常输入法授权。重启声墨或 Mac 睡眠后需重新授权，无需重填密钥。")
+                    caption("请用日常输入法授权。在系统提示中选择「始终允许」后，声墨会在启动和唤醒时尝试自动解锁。失败时请在此重新授权。")
                 }
                 Divider()
                 Toggle("向云端发送词典", isOn: Binding(

@@ -27,7 +27,8 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
     private let keys: Hotkeys
     private var subscriptions = Set<AnyCancellable>()
     private var activationObserver: NSObjectProtocol?
-    private var credentialLockObservers: [NSObjectProtocol] = []
+    private var credentialWorkspace: NotificationCenter?
+    private var credentialObservers: [NSObjectProtocol] = []
     private var inputSourceObservers: [NSObjectProtocol] = []
     private lazy var handoff = DictationHandoff(model: model) { [weak self] in self?.updateShortcutActivity() }
     private var statusItem: NSStatusItem?
@@ -88,16 +89,7 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
                 self?.handoff.focusChanged()
             }
         }
-        let workspace = NSWorkspace.shared.notificationCenter
-        for notification in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
-            credentialLockObservers.append(workspace.addObserver(forName: notification, object: nil, queue: .main) {
-                [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.model.lockCredentials()
-                    self?.handoff.cancel("系统会话已中断，本次听写已取消。")
-                }
-            })
-        }
+        startCredentialMonitoring(in: NSWorkspace.shared.notificationCenter)
         let center = DistributedNotificationCenter.default()
         for notification in [InputSource.selectionChanged, InputSource.enabledChanged] {
             inputSourceObservers.append(center.addObserver(forName: notification, object: nil, queue: .main) {
@@ -111,6 +103,32 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
         if CommandLine.arguments.contains("--settings") { showSettings() }
     }
 
+    @discardableResult
+    func startCredentialMonitoring(in workspace: NotificationCenter) -> Task<Void, Never>? {
+        guard credentialWorkspace == nil else { return nil }
+        credentialWorkspace = workspace
+        let events: [(Notification.Name, Notification.Name, VoiceAppModel.CredentialInterruption)] = [
+            (NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification, .sleep),
+            (NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification, .inactiveSession),
+        ]
+        for (suspend, resume, interruption) in events {
+            credentialObservers.append(workspace.addObserver(forName: suspend, object: nil, queue: .main) {
+                [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.model.suspendCredentialRestoration(for: interruption)
+                    self?.handoff.cancel("系统会话已中断，本次听写已取消。")
+                }
+            })
+            credentialObservers.append(workspace.addObserver(forName: resume, object: nil, queue: .main) {
+                [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.model.resumeCredentialRestoration(after: interruption)
+                }
+            })
+        }
+        return model.startCredentialRestoration()
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         // macOS also sends a reopen event when selecting an already running input method.
         guard !handoff.isBusy, !InputSource.isSelected, !terminationPending else { return false }
@@ -119,7 +137,7 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        model.lockCredentials()
+        model.stopCredentialRestoration()
         if handoff.terminate(), !model.hasPendingUsage { return .terminateNow }
         terminationPending = true
         return .terminateLater
@@ -130,10 +148,10 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        model.lockCredentials()
+        model.stopCredentialRestoration()
         cancelShortcutCapture()
         if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
-        for observer in credentialLockObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        for observer in credentialObservers { credentialWorkspace?.removeObserver(observer) }
         for observer in inputSourceObservers { DistributedNotificationCenter.default().removeObserver(observer) }
     }
 

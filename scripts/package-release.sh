@@ -25,7 +25,7 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$arch" =~ ^(arm64|x86_64)$ 
   echo '发布包的版本或架构无效。' >&2
   exit 1
 fi
-name="Shengmo-$version-beta.2-$arch.zip"
+name="Shengmo-$version-beta.3-$arch.zip"
 
 payload="$work/payload"
 mkdir "$payload"

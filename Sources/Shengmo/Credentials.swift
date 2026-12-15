@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Security
 import ShengmoCore
 
@@ -34,28 +35,35 @@ enum CredentialResult: Sendable {
 }
 
 struct CredentialStore: Sendable {
-    private static let queue = DispatchQueue(label: "com.leozhou.Shengmo.keychain")
-    private let perform: @Sendable (CredentialService, CredentialAction) throws -> CredentialResult
+    enum Operation: Sendable {
+        case restore
+        case interactive(CredentialAction)
+    }
 
-    init(perform: @escaping @Sendable (CredentialService, CredentialAction) throws -> CredentialResult) {
+    private static let queue = DispatchQueue(label: "com.leozhou.Shengmo.keychain")
+    private let perform: @Sendable (CredentialService, Operation) throws -> CredentialResult
+
+    init(perform: @escaping @Sendable (CredentialService, Operation) throws -> CredentialResult) {
         self.perform = perform
     }
 
-    func run(_ action: CredentialAction, for service: CredentialService) async -> Result<CredentialResult, Error> {
+    func run(_ operation: Operation, for service: CredentialService) async -> Result<CredentialResult, Error> {
         await withCheckedContinuation { continuation in
             Self.queue.async {
-                continuation.resume(returning: Result { try perform(service, action) })
+                continuation.resume(returning: Result { try perform(service, operation) })
             }
         }
     }
 
-    static let system = Self { service, action in
-        switch action {
-        case .unlock:
+    static let system = Self { service, operation in
+        switch operation {
+        case .restore:
+            return try Secrets.readSilently(service).map(CredentialResult.available) ?? .missing
+        case .interactive(.unlock):
             return try Secrets.read(service).map(CredentialResult.available) ?? .missing
-        case .save(let key):
+        case .interactive(.save(let key)):
             return .available(try Secrets.write(service, key: key))
-        case .remove:
+        case .interactive(.remove):
             try Secrets.remove(service)
             return .removed
         }
@@ -70,13 +78,44 @@ private enum Secrets {
     }
 
     static func read(_ service: CredentialService) throws -> String? {
-        try service.readStoredKey(using: readAccount)
+        try service.readStoredKey { try readAccount($0) }
     }
 
-    private static func readAccount(_ account: String) throws -> String? {
+    static func readSilently(_ service: CredentialService) throws -> String? {
+        try withKeychainInteractionDisabled {
+            let context = LAContext()
+            context.interactionNotAllowed = true
+            return try service.readStoredKey { try readAccount($0, context: context) }
+        }
+    }
+
+    private static func withKeychainInteractionDisabled<T>(_ read: () throws -> T) throws -> T {
+        // The file-based login keychain can display a prompt despite the LAContext setting.
+        var previous: DarwinBoolean = false
+        guard SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess else {
+            throw VoiceError("无法确认钥匙串交互状态。")
+        }
+        var restored: OSStatus = errSecSuccess
+        let result = Result {
+            defer { restored = SecKeychainSetUserInteractionAllowed(previous.boolValue) }
+            guard SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
+                throw VoiceError("无法关闭钥匙串交互。")
+            }
+            var allowed: DarwinBoolean = true
+            guard SecKeychainGetUserInteractionAllowed(&allowed) == errSecSuccess, !allowed.boolValue else {
+                throw VoiceError("无法确认钥匙串已关闭交互。")
+            }
+            return try read()
+        }
+        guard restored == errSecSuccess else { throw VoiceError("无法还原钥匙串交互状态。") }
+        return try result.get()
+    }
+
+    private static func readAccount(_ account: String, context: LAContext? = nil) throws -> String? {
         var attributes = query(account)
         attributes[kSecReturnData as String] = true
         attributes[kSecMatchLimit as String] = kSecMatchLimitOne
+        if let context { attributes[kSecUseAuthenticationContext as String] = context }
         var result: CFTypeRef?
         let status = SecItemCopyMatching(attributes as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }

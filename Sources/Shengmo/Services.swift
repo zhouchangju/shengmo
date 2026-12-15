@@ -11,11 +11,21 @@ final class VoiceAppModel: ObservableObject {
     private var unlockedKeys: [CredentialService: String] = [:]
     @Published private var credentialMessages: [CredentialService: String] = [:]
     @Published private var credentialOperation: CredentialOperation?
+    private var pendingRestore: CredentialService?
+    private var manualRecoveryRequired = Set<CredentialService>()
+    private var retryOnActivation: CredentialService?
+    private var credentialInterruptions: Set<CredentialInterruption>?
     private static let unlockHint = "请在「识别引擎」点「授权使用已存密钥」，或保存 API Key。"
     private static let pendingHint = "请先完成「识别引擎」中的钥匙串操作，再开始听写。"
+    private static let restoringHint = "正在恢复已存密钥。完成后请重新开始听写。"
+
+    enum CredentialInterruption {
+        case sleep, inactiveSession
+    }
 
     private struct CredentialOperation {
         let service: CredentialService
+        let isRestoring: Bool
         var expired = false
     }
 
@@ -27,7 +37,7 @@ final class VoiceAppModel: ObservableObject {
     }
 
     private func clearCredentialHint() {
-        if status == Self.unlockHint || status == Self.pendingHint { status = "就绪" }
+        if [Self.unlockHint, Self.pendingHint, Self.restoringHint].contains(status) { status = "就绪" }
     }
 
     @Published var preferences: Preferences {
@@ -100,8 +110,16 @@ final class VoiceAppModel: ObservableObject {
 
     func selectProvider(_ provider: Provider) {
         guard phase == .idle, preferences.provider != provider else { return }
+        let oldService = CredentialService(preferences.provider)
         preferences.provider = provider
         clearCredentialHint()
+        let newService = CredentialService(provider)
+        guard oldService != newService else { return }
+        retryOnActivation = nil
+        if credentialOperation?.isRestoring == true, credentialOperation?.service != newService {
+            credentialOperation?.expired = true
+        }
+        requestCredentialRestore()
     }
 
     func setCloudDictionarySharing(_ enabled: Bool) {
@@ -110,16 +128,19 @@ final class VoiceAppModel: ObservableObject {
     }
 
     func credentialStatus(for service: CredentialService) -> String {
-        if credentialOperation?.service == service { return "正在等待钥匙串操作完成…" }
+        if let operation = credentialOperation, operation.service == service {
+            return operation.isRestoring ? "正在恢复已存密钥…" : "正在等待钥匙串操作完成…"
+        }
         if credentialOperation != nil { return "请先完成另一项钥匙串操作。" }
         if let message = credentialMessages[service] { return message }
-        return unlockedKeys[service] == nil ? "未解锁。可授权使用已存密钥。" : "已解锁，本次运行可使用。"
+        if manualRecoveryRequired.contains(service) { return "未解锁。请手动授权或重新保存密钥。" }
+        return unlockedKeys[service] == nil ? "未解锁。可授权使用已存密钥。" : "已解锁，可以听写。"
     }
 
     @discardableResult
     func updateCredential(_ action: CredentialAction, for service: CredentialService,
                           checkSettingsAccess: () throws -> Void) -> Task<Void, Never>? {
-        guard credentialOperation == nil else { return nil }
+        guard credentialOperation == nil, credentialInterruptions?.isEmpty != false else { return nil }
         do {
             guard CredentialService(preferences.provider) == service else {
                 throw VoiceError("识别引擎已切换，请重新选择要操作的服务。")
@@ -131,38 +152,116 @@ final class VoiceAppModel: ObservableObject {
             credentialMessages[service] = ready + error.localizedDescription
             return nil
         }
+        retryOnActivation = nil
         unlockedKeys[service] = nil
-        credentialOperation = CredentialOperation(service: service)
+        return startCredentialOperation(.interactive(action), for: service)
+    }
+
+    @discardableResult
+    func startCredentialRestoration() -> Task<Void, Never>? {
+        guard credentialInterruptions == nil else { return nil }
+        credentialInterruptions = []
+        return requestCredentialRestore()
+    }
+
+    func suspendCredentialRestoration(for interruption: CredentialInterruption) {
+        guard credentialInterruptions?.insert(interruption).inserted == true else { return }
+        lockCredentials()
+    }
+
+    func resumeCredentialRestoration(after interruption: CredentialInterruption) {
+        let resumed = credentialInterruptions?.remove(interruption) != nil
+        switch interruption {
+        case .sleep:
+            guard resumed, credentialInterruptions?.isEmpty == true else { return }
+            retryOnActivation = CredentialService(preferences.provider)
+        case .inactiveSession:
+            let retry = retryOnActivation
+            retryOnActivation = nil
+            if !resumed {
+                guard let retry, retry == CredentialService(preferences.provider) else { return }
+                if credentialOperation?.isRestoring == true, credentialOperation?.service == retry {
+                    pendingRestore = retry
+                    return
+                }
+            }
+        }
+        requestCredentialRestore()
+    }
+
+    func stopCredentialRestoration() {
+        credentialInterruptions = nil
+        lockCredentials()
+    }
+
+    @discardableResult
+    private func requestCredentialRestore() -> Task<Void, Never>? {
+        pendingRestore = nil
+        guard credentialInterruptions?.isEmpty == true,
+              let service = CredentialService(preferences.provider), unlockedKeys[service] == nil else { return nil }
+        if let operation = credentialOperation, !operation.expired, operation.service == service { return nil }
+        pendingRestore = service
+        return startPendingRestore()
+    }
+
+    @discardableResult
+    private func startPendingRestore() -> Task<Void, Never>? {
+        guard credentialOperation == nil, let service = pendingRestore else { return nil }
+        pendingRestore = nil
+        guard unlockedKeys[service] == nil, !manualRecoveryRequired.contains(service) else { return nil }
+        return startCredentialOperation(.restore, for: service)
+    }
+
+    private func startCredentialOperation(_ work: CredentialStore.Operation,
+                                          for service: CredentialService) -> Task<Void, Never> {
+        let isRestoring: Bool
+        switch work {
+        case .restore: isRestoring = true
+        case .interactive: isRestoring = false
+        }
         credentialMessages[service] = nil
+        credentialOperation = CredentialOperation(service: service, isRestoring: isRestoring)
         return Task { [weak self, credentialStore] in
             let result: Result<CredentialResult, Error>
             if self?.credentialOperation?.expired == false {
-                result = await credentialStore.run(action, for: service)
+                result = await credentialStore.run(work, for: service)
             } else {
                 result = .failure(CancellationError())
             }
-            self?.finishCredentialOperation(result, action: action, for: service)
+            self?.finishCredentialOperation(result, work: work, for: service)
         }
     }
 
-    func lockCredentials() {
+    private func lockCredentials() {
         unlockedKeys.removeAll()
+        retryOnActivation = nil
+        pendingRestore = nil
         credentialOperation?.expired = true
         credentialMessages.removeAll()
     }
 
     private func finishCredentialOperation(_ result: Result<CredentialResult, Error>,
-                                           action: CredentialAction, for service: CredentialService) {
+                                           work: CredentialStore.Operation, for service: CredentialService) {
         guard let operation = credentialOperation, operation.service == service else { return }
         credentialOperation = nil
         clearCredentialHint()
+        defer { startPendingRestore() }
+        if !operation.isRestoring {
+            if case .success(.available(let key)) = result, !key.isEmpty {
+                manualRecoveryRequired.remove(service)
+            } else {
+                manualRecoveryRequired.insert(service)
+            }
+        }
         if operation.expired {
-            switch (action, result) {
-            case (.save, .success(.available)):
+            switch (work, result) {
+            case (.restore, _):
+                break
+            case (.interactive(.save), .success(.available)):
                 credentialMessages[service] = "密钥已保存。会话已中断，请重新授权。"
-            case (.remove, .success(.removed)):
+            case (.interactive(.remove), .success(.removed)):
                 credentialMessages[service] = "已删除密钥。"
-            case (.unlock, _):
+            case (.interactive(.unlock), _):
                 credentialMessages[service] = "会话已中断。请重新授权使用密钥。"
             default:
                 credentialMessages[service] = "会话已中断，无法确认更改。请重新检查钥匙串。"
@@ -177,13 +276,20 @@ final class VoiceAppModel: ObservableObject {
             credentialMessages[service] = "钥匙串中没有可用密钥。可在下方保存 API Key。"
         case .success(.removed):
             credentialMessages[service] = "已删除密钥。"
+        case .failure where operation.isRestoring:
+            credentialMessages[service] = "无法自动解锁。请手动授权使用已存密钥。"
         case .failure(let error):
             credentialMessages[service] = error.localizedDescription
         }
     }
 
     func checkReadiness() throws {
-        guard !credentialBusy else { throw VoiceError(Self.pendingHint) }
+        if let operation = credentialOperation {
+            if !operation.isRestoring { throw VoiceError(Self.pendingHint) }
+            if needsCredential, !operation.expired, operation.service == CredentialService(preferences.provider) {
+                throw VoiceError(Self.restoringHint)
+            }
+        }
         guard !needsCredential else { throw VoiceError(Self.unlockHint) }
         try checkPermissions(preferences.provider)
     }
