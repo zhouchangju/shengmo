@@ -27,6 +27,7 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
     private let keys: Hotkeys
     private var subscriptions = Set<AnyCancellable>()
     private var activationObserver: NSObjectProtocol?
+    private var credentialLockObservers: [NSObjectProtocol] = []
     private var inputSourceObservers: [NSObjectProtocol] = []
     private lazy var handoff = DictationHandoff(model: model) { [weak self] in self?.updateShortcutActivity() }
     private var statusItem: NSStatusItem?
@@ -87,6 +88,16 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
                 self?.handoff.focusChanged()
             }
         }
+        let workspace = NSWorkspace.shared.notificationCenter
+        for notification in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            credentialLockObservers.append(workspace.addObserver(forName: notification, object: nil, queue: .main) {
+                [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.model.lockCredentials()
+                    self?.handoff.cancel("系统会话已中断，本次听写已取消。")
+                }
+            })
+        }
         let center = DistributedNotificationCenter.default()
         for notification in [InputSource.selectionChanged, InputSource.enabledChanged] {
             inputSourceObservers.append(center.addObserver(forName: notification, object: nil, queue: .main) {
@@ -108,6 +119,7 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        model.lockCredentials()
         if handoff.terminate(), !model.hasPendingUsage { return .terminateNow }
         terminationPending = true
         return .terminateLater
@@ -118,8 +130,10 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        model.lockCredentials()
         cancelShortcutCapture()
         if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        for observer in credentialLockObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         for observer in inputSourceObservers { DistributedNotificationCenter.default().removeObserver(observer) }
     }
 
@@ -300,12 +314,24 @@ final class VoiceRuntime: NSObject, NSApplicationDelegate, NSWindowDelegate, NSM
     }
 
     func trialToggle() {
-        guard !handoff.isBusy || trialSession else { return }
-        if !handoff.isBusy {
+        guard !terminationPending, !handoff.isBusy || trialSession else { return }
+        handoff.shortcut(.toggle, pressed: true, allowBorrow: false) { [self] in
             guard let trialView, let window = trialView.window, window.isKeyWindow,
-                  window.makeFirstResponder(trialView) else { return }
+                  window.makeFirstResponder(trialView) else { return nil }
+            return trialTarget()
         }
-        handoff.shortcut(.toggle, pressed: true, allowBorrow: false, directTarget: trialTarget)
+    }
+
+    @discardableResult
+    func updateCredential(_ action: CredentialAction, for service: CredentialService) -> Bool {
+        model.updateCredential(action, for: service) {
+            guard !handoff.isBusy, !terminationPending else {
+                throw VoiceError("请等待听写结束并切回日常键盘，再操作钥匙串。")
+            }
+            guard let current = InputSource.current, current.id != applicationID else {
+                throw VoiceError("请先从系统输入菜单切到日常键盘，再操作钥匙串。")
+            }
+        } != nil
     }
 
     private lazy var shortcutRegistration: Void = {

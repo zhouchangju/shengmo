@@ -55,9 +55,9 @@ struct SettingsView: View {
     private var page: SettingsPage { navigation.page }
     private var palette: InkPalette { InkPalette(dark: colorScheme == .dark, increasedContrast: contrast == .increased) }
     @State private var key = ""
-    @State private var keyStatus = ""
     @State private var permissionStatus = ""
     @State private var confirmKeyDeletion = false
+    @State private var deletionService: CredentialService?
     @State private var usagePeriod = UsagePeriod.today
 
     var body: some View {
@@ -137,6 +137,8 @@ struct SettingsView: View {
         guard model.phase == .idle else { return nil }
         if microphoneAccess != .authorized { return "需允许麦克风" }
         if model.preferences.provider == .apple && speechAccess != .authorized { return "需允许语音识别" }
+        if model.credentialBusy { return "等待钥匙串" }
+        if model.needsCredential { return "云端密钥未解锁" }
         return nil
     }
 
@@ -184,7 +186,7 @@ struct SettingsView: View {
                     Text(permissionNotice ?? (page == .trial ? model.phase.caption : model.status))
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(2)
-                        .help(permissionNotice == nil ? model.status : "在「快捷键与权限」中管理权限")
+                        .help(permissionNotice ?? model.status)
                     Text(model.preferences.provider.shortTitle).font(.system(size: 12))
                         .foregroundStyle(palette.text.opacity(0.85)).lineLimit(1)
                 }
@@ -286,7 +288,17 @@ struct SettingsView: View {
                     .accessibilityLabel("识别语言")
                     caption("所选语言需支持此 Mac 上的本机识别。使用前请在「快捷键与权限」授权语音识别。")
                 }
-            } else {
+            } else if let service = CredentialService(provider) {
+                section("云端密钥") {
+                    HStack(spacing: 10) {
+                        Button("授权使用已存密钥") { runtime.updateCredential(.unlock, for: service) }
+                            .buttonStyle(.bordered)
+                            .disabled(model.credentialBusy || model.phase != .idle || !model.needsCredential)
+                        caption(model.credentialStatus(for: service))
+                    }
+                    caption("请用日常输入法授权。重启声墨或 Mac 睡眠后需重新授权，无需重填密钥。")
+                }
+                Divider()
                 Toggle("向云端发送词典", isOn: Binding(
                     get: { model.preferences.sendDictionaryToCloud },
                     set: { model.setCloudDictionarySharing($0) }
@@ -323,17 +335,22 @@ struct SettingsView: View {
                         if !isDoubao { caption("千问与 Fun-ASR 共用此密钥。请使用所选地域和业务空间的密钥。") }
                         Link(isDoubao ? "管理豆包 API Key" : "管理百炼北京 API Key", destination: management)
                         HStack {
-                            Button("保存至钥匙串") { updateKey(provider, removing: false) }.disabled(key.isEmpty)
-                            Button("删除已存密钥") { confirmKeyDeletion = true }
-                                .alert("删除\(isDoubao ? "豆包" : "百炼")的 API Key？", isPresented: $confirmKeyDeletion) {
-                                    Button("取消", role: .cancel) {}
-                                    Button("删除密钥", role: .destructive) { updateKey(provider, removing: true) }
-                                } message: {
-                                    Text(isDoubao ? "再次使用豆包听写时需要重新保存密钥。"
-                                         : "千问和 Fun-ASR 共用此密钥。删除后，两种引擎都需要重新保存密钥。")
-                                }
+                            Button("保存至钥匙串") {
+                                if runtime.updateCredential(.save(key), for: service) { key = "" }
+                            }.disabled(key.isEmpty)
+                            Button("删除已存密钥") {
+                                deletionService = service
+                                confirmKeyDeletion = true
+                            }
+                            .alert("删除已存 API Key？", isPresented: $confirmKeyDeletion, presenting: deletionService) { service in
+                                Button("取消", role: .cancel) {}
+                                Button("删除密钥", role: .destructive) { runtime.updateCredential(.remove, for: service) }
+                            } message: { service in
+                                Text(service == .volcengine ? "删除豆包密钥后，需要重新保存密钥才能听写。"
+                                     : "千问和 Fun-ASR 共用此密钥。删除后，两种引擎都需要重新保存密钥。")
+                            }
                         }
-                        if !keyStatus.isEmpty { caption(keyStatus) }
+                        .disabled(model.credentialBusy || model.phase != .idle)
                     }
                     .padding(.top, 12)
                 }
@@ -637,19 +654,8 @@ struct SettingsView: View {
 
     private func clearKeyDraft() {
         key = ""
-        keyStatus = ""
         confirmKeyDeletion = false
-    }
-
-    private func updateKey(_ provider: Provider, removing: Bool) {
-        do {
-            if removing { try Secrets.remove(provider) }
-            else { try Secrets.write(provider, key: key) }
-            key = ""
-            keyStatus = removing ? "已删除密钥。" : "已保存至钥匙串。"
-        } catch {
-            keyStatus = error.localizedDescription
-        }
+        deletionService = nil
     }
 }
 

@@ -11,12 +11,16 @@
 
 两者用同一次操作的 UUID 关联。听写可能已经结束，系统还没来得及通知输入源切换。分开处理可以在快速松键后归还迟到的输入源，同时拒绝过期的识别结果。
 
+## 钥匙串与听写
+
+设置页负责主动解锁、保存和删除凭据。钥匙串可能等待用户在系统窗口中输入密码，所有交互式操作都放在后台执行。授权完成只更新当前服务的可用状态，不续播之前的按键。若声墨正在接管输入，请先结束听写、切回日常键盘，再授权。
+
 ## 从按键到录音
 
 1. [Runtime.swift](../Sources/Shengmo/Runtime.swift) 把 Carbon 按键事件映射到按住说话、连续听写或取消。录制新快捷键时，事件交给 [ShortcutCapture](../Sources/Shengmo/ShortcutCapture.swift)。
-2. [DictationHandoff.swift](../Sources/Shengmo/DictationHandoff.swift) 检查权限与安全键盘输入。试用编辑器和已经连接的声墨客户端可以直接开始。其他应用需要记录原输入源、前台进程和窗口。
+2. [DictationHandoff.swift](../Sources/Shengmo/DictationHandoff.swift) 检查权限、安全键盘输入和云端凭据是否已就绪。未解锁时直接返回，避免把钥匙串授权窗口交给正在等待授权的输入法。试用编辑器和已经连接的声墨客户端可以直接开始。其他应用需要记录原输入源、前台进程和窗口。
 3. [InputSource.swift](../Sources/Shengmo/InputSource.swift) 通过 TIS 选择声墨。InputMethodKit 激活匹配客户端后，声墨再次核对焦点。等待期间，按住说话模式松键即取消，连续听写模式再次按键才取消。切换窗口或连接超时也会取消启动。
-4. [Services.swift](../Sources/Shengmo/Services.swift) 读取所选引擎所需的钥匙串条目，用 [Preferences.snapshot](../Sources/ShengmoCore/Configuration.swift) 固定本次引擎、词汇和替换规则。准备到定稿期间，用户不能切换引擎或改变词典共享设置。
+4. [Services.swift](../Sources/Shengmo/Services.swift) 使用已解锁的进程内凭据，用 [Preferences.snapshot](../Sources/ShengmoCore/Configuration.swift) 固定本次引擎、词汇和替换规则。准备到定稿期间，用户不能切换引擎或改变词典共享设置。
 
 ## 词典共享边界
 

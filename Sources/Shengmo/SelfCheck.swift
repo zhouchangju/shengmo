@@ -13,8 +13,7 @@ enum SelfCheck {
         if preferences.provider == .apple {
             print("语音识别 · \(SFSpeechRecognizer.authorizationStatus() == .authorized ? "已允许" : "未授权")")
         }
-        print("百炼钥匙串 · \(Secrets.accessStatus(.qwen))")
-        print("豆包钥匙串 · \(Secrets.accessStatus(.doubao))")
+        print("钥匙串 · 此诊断跳过钥匙串检查。请在声墨设置「识别引擎」查看本次运行的授权状态。")
     }
 
     private final class CountingTextView: NSTextView {

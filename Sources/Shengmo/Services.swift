@@ -1,86 +1,35 @@
 import AppKit
 import AVFoundation
-import LocalAuthentication
-import Security
 import ShengmoCore
 import Speech
-
-enum Secrets {
-    private static func account(_ provider: Provider) -> Provider { provider == .fun ? .qwen : provider }
-
-    private static func query(_ provider: Provider) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: applicationID,
-         kSecAttrAccount as String: provider.rawValue]
-    }
-
-    static func read(_ provider: Provider) throws -> String? {
-        let shared = try readAccount(account(provider))
-        if provider == .qwen || provider == .fun { return try shared ?? readAccount(.fun) }
-        return shared
-    }
-
-    static func accessStatus(_ provider: Provider) -> String {
-        let context = LAContext()
-        context.interactionNotAllowed = true
-        do {
-            guard let key = try readAccount(account(provider), context: context) else { return "未保存" }
-            return key.isEmpty ? "内容为空" : "可读取"
-        } catch {
-            return "无法无交互读取，请在应用中检查授权"
-        }
-    }
-
-    private static func readAccount(_ provider: Provider, context: LAContext? = nil) throws -> String? {
-        var attributes = query(provider)
-        if let context { attributes[kSecUseAuthenticationContext as String] = context }
-        attributes[kSecReturnData as String] = true
-        attributes[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(attributes as CFDictionary, &result)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let bytes = result as? Data,
-              let value = String(data: bytes, encoding: .utf8) else {
-            throw VoiceError("无法读取钥匙串（\(status)）。请在设置中重新保存密钥。")
-        }
-        return value
-    }
-
-    static func write(_ provider: Provider, key: String) throws {
-        let value = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, value.utf8.count < 2048, !value.contains(where: \.isWhitespace) else {
-            throw VoiceError("请输入有效的 API Key。")
-        }
-        var attributes = query(account(provider))
-        let update = [kSecValueData as String: Data(value.utf8)]
-        var status = SecItemUpdate(attributes as CFDictionary, update as CFDictionary)
-        if status == errSecItemNotFound {
-            attributes.merge(update) { _, new in new }
-            status = SecItemAdd(attributes as CFDictionary, nil)
-        }
-        guard status == errSecSuccess else { throw VoiceError("钥匙串保存失败（\(status)）。") }
-        guard try readAccount(account(provider)) == value else {
-            throw VoiceError("未能确认钥匙串中的密钥。请先保留原密钥。")
-        }
-    }
-
-    static func remove(_ provider: Provider) throws {
-        let shared = account(provider)
-        if shared == .qwen { try removeAccount(.fun) }
-        try removeAccount(shared)
-    }
-
-    private static func removeAccount(_ provider: Provider) throws {
-        let status = SecItemDelete(query(provider) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw VoiceError("钥匙串删除失败（\(status)）。")
-        }
-    }
-}
 
 @MainActor
 final class VoiceAppModel: ObservableObject {
     private let defaults: UserDefaults
+    private let credentialStore: CredentialStore
+    private let checkPermissions: (Provider) throws -> Void
+    private var unlockedKeys: [CredentialService: String] = [:]
+    @Published private var credentialMessages: [CredentialService: String] = [:]
+    @Published private var credentialOperation: CredentialOperation?
+    private static let unlockHint = "请在「识别引擎」点「授权使用已存密钥」，或保存 API Key。"
+    private static let pendingHint = "请先完成「识别引擎」中的钥匙串操作，再开始听写。"
+
+    private struct CredentialOperation {
+        let service: CredentialService
+        var expired = false
+    }
+
+    var credentialBusy: Bool { credentialOperation != nil }
+
+    var needsCredential: Bool {
+        guard let service = CredentialService(preferences.provider) else { return false }
+        return unlockedKeys[service] == nil
+    }
+
+    private func clearCredentialHint() {
+        if status == Self.unlockHint || status == Self.pendingHint { status = "就绪" }
+    }
+
     @Published var preferences: Preferences {
         didSet {
             if let saved = try? JSONEncoder().encode(preferences) { defaults.set(saved, forKey: "preferences") }
@@ -121,8 +70,11 @@ final class VoiceAppModel: ObservableObject {
 
     typealias Mode = InputHandoff.Mode
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, credentialStore: CredentialStore = .system,
+         checkPermissions: ((Provider) throws -> Void)? = nil) {
         self.defaults = defaults
+        self.credentialStore = credentialStore
+        self.checkPermissions = checkPermissions ?? Self.checkSystemPermissions
         preferences = defaults.data(forKey: "preferences")
             .flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) } ?? Preferences()
         usage = UsageLedger(saved: defaults.data(forKey: "usage"), legacy: defaults.data(forKey: "summary"))
@@ -149,6 +101,7 @@ final class VoiceAppModel: ObservableObject {
     func selectProvider(_ provider: Provider) {
         guard phase == .idle, preferences.provider != provider else { return }
         preferences.provider = provider
+        clearCredentialHint()
     }
 
     func setCloudDictionarySharing(_ enabled: Bool) {
@@ -156,22 +109,101 @@ final class VoiceAppModel: ObservableObject {
         preferences.sendDictionaryToCloud = enabled
     }
 
+    func credentialStatus(for service: CredentialService) -> String {
+        if credentialOperation?.service == service { return "正在等待钥匙串操作完成…" }
+        if credentialOperation != nil { return "请先完成另一项钥匙串操作。" }
+        if let message = credentialMessages[service] { return message }
+        return unlockedKeys[service] == nil ? "未解锁。可授权使用已存密钥。" : "已解锁，本次运行可使用。"
+    }
+
+    @discardableResult
+    func updateCredential(_ action: CredentialAction, for service: CredentialService,
+                          checkSettingsAccess: () throws -> Void) -> Task<Void, Never>? {
+        guard credentialOperation == nil else { return nil }
+        do {
+            guard CredentialService(preferences.provider) == service else {
+                throw VoiceError("识别引擎已切换，请重新选择要操作的服务。")
+            }
+            guard phase == .idle else { throw VoiceError("请在听写结束后操作钥匙串。") }
+            try checkSettingsAccess()
+        } catch {
+            let ready = unlockedKeys[service] == nil ? "" : "已解锁。"
+            credentialMessages[service] = ready + error.localizedDescription
+            return nil
+        }
+        unlockedKeys[service] = nil
+        credentialOperation = CredentialOperation(service: service)
+        credentialMessages[service] = nil
+        return Task { [weak self, credentialStore] in
+            let result: Result<CredentialResult, Error>
+            if self?.credentialOperation?.expired == false {
+                result = await credentialStore.run(action, for: service)
+            } else {
+                result = .failure(CancellationError())
+            }
+            self?.finishCredentialOperation(result, action: action, for: service)
+        }
+    }
+
+    func lockCredentials() {
+        unlockedKeys.removeAll()
+        credentialOperation?.expired = true
+        credentialMessages.removeAll()
+    }
+
+    private func finishCredentialOperation(_ result: Result<CredentialResult, Error>,
+                                           action: CredentialAction, for service: CredentialService) {
+        guard let operation = credentialOperation, operation.service == service else { return }
+        credentialOperation = nil
+        clearCredentialHint()
+        if operation.expired {
+            switch (action, result) {
+            case (.save, .success(.available)):
+                credentialMessages[service] = "密钥已保存。会话已中断，请重新授权。"
+            case (.remove, .success(.removed)):
+                credentialMessages[service] = "已删除密钥。"
+            case (.unlock, _):
+                credentialMessages[service] = "会话已中断。请重新授权使用密钥。"
+            default:
+                credentialMessages[service] = "会话已中断，无法确认更改。请重新检查钥匙串。"
+            }
+            return
+        }
+        switch result {
+        case .success(.available(let key)) where !key.isEmpty:
+            unlockedKeys[service] = key
+            credentialMessages[service] = nil
+        case .success(.available), .success(.missing):
+            credentialMessages[service] = "钥匙串中没有可用密钥。可在下方保存 API Key。"
+        case .success(.removed):
+            credentialMessages[service] = "已删除密钥。"
+        case .failure(let error):
+            credentialMessages[service] = error.localizedDescription
+        }
+    }
+
     func checkReadiness() throws {
+        guard !credentialBusy else { throw VoiceError(Self.pendingHint) }
+        guard !needsCredential else { throw VoiceError(Self.unlockHint) }
+        try checkPermissions(preferences.provider)
+    }
+
+    private static func checkSystemPermissions(_ provider: Provider) throws {
         guard !isSecureEventInputEnabled() else {
             throw VoiceError("系统正在使用安全键盘输入，听写不可用。")
         }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             throw VoiceError("请先在声墨设置「快捷键与权限 → 权限」授权麦克风。")
         }
-        guard preferences.provider != .apple || SFSpeechRecognizer.authorizationStatus() == .authorized else {
+        guard provider != .apple || SFSpeechRecognizer.authorizationStatus() == .authorized else {
             throw VoiceError("请先在声墨设置「快捷键与权限 → 权限」授权语音识别。")
         }
     }
 
     func begin(target: TextTarget, id: UUID, canBegin: () -> Bool) throws {
         try checkReadiness()
-        let choice = preferences.provider
-        let config = try preferences.snapshot { try Secrets.read(choice) }
+        let key = CredentialService(preferences.provider).flatMap { unlockedKeys[$0] }
+        let config = try preferences.snapshot { key }
         guard canBegin() else { throw VoiceError("输入位置已变，本次听写已取消。") }
         _ = try session.begin(target: target, config: config, id: id)
         guard canBegin() else {

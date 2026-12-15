@@ -5,7 +5,7 @@
 ## 确认发布范围
 
 1. 用 `git status --short --branch` 确认分支和改动。核对 `git log -1` 与要发布的提交。打包脚本会使用当前工作区中的源码。
-2. 检查 [Info.plist](../Packaging/Info.plist) 的版本和构建号。当前测试版用 `0.3.0`、构建号 `6` 和文件名后缀 `-beta.1`。下一轮预览或正式版要同步调整 [打包脚本](../scripts/package-release.sh) 的后缀、README 和 [CHANGELOG](../CHANGELOG.md)。
+2. 检查 [Info.plist](../Packaging/Info.plist) 的版本和构建号。当前测试版用 `0.3.0`、构建号 `7` 和文件名后缀 `-beta.2`。下一轮预览或正式版要同步调整 [打包脚本](../scripts/package-release.sh) 的后缀、README 和 [CHANGELOG](../CHANGELOG.md)。
 3. 核对新代码、测试数据和演示素材的来源、授权与隐私。检查将公开的提交和标签中的作者邮箱及历史文件，不能只检查最新工作区。参见 [第三方说明](../THIRD_PARTY_NOTICES.md)。
 4. 仅选择要发布的分支和经检查的版本标签。不要镜像推送本地仓库。工具维护的私有引用、本机缓存和旧版产物不属于公开发布范围。
 
@@ -28,7 +28,7 @@ bash Tests/Release/check-paths.sh
 以下示例用于 Apple Silicon。Intel 的文件名架构部分是 `x86_64`。只校验自己构建或来源可信的应用，不要执行未知包的自检程序。
 
 ```bash
-name=Shengmo-0.3.0-beta.1-arm64.zip
+name=Shengmo-0.3.0-beta.2-arm64.zip
 (cd dist/release && shasum -a 256 -c "$name.sha256")
 out="$(mktemp -d)"
 ditto -x -k "dist/release/$name" "$out"
@@ -45,9 +45,9 @@ codesign --verify --strict --verbose=2 "$out/Shengmo.app"
 
 ```bash
 mkdir -p dist/release
-git archive --format=zip --prefix=Shengmo-0.3.0-beta.1/ \
-  --output=dist/release/Shengmo-0.3.0-beta.1-source.zip HEAD
-(cd dist/release && shasum -a 256 Shengmo-0.3.0-beta.1-source.zip > Shengmo-0.3.0-beta.1-source.zip.sha256)
+git archive --format=zip --prefix=Shengmo-0.3.0-beta.2/ \
+  --output=dist/release/Shengmo-0.3.0-beta.2-source.zip HEAD
+(cd dist/release && shasum -a 256 Shengmo-0.3.0-beta.2-source.zip > Shengmo-0.3.0-beta.2-source.zip.sha256)
 ```
 
 公开源码前，从导出的压缩包复跑构建。只挑选本次核验的文件，不要上传整个 `dist/`。发布说明要标明测试版、适用架构、签名状态、已知限制和隐私变化。

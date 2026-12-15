@@ -14,7 +14,7 @@ The demo uses synthetic recognition events in the built-in editor. It shows how 
 
 ## Build and install
 
-This is a **0.3.0-beta.1** source preview. The interface is in Simplified Chinese. Build on macOS 13 or later with Swift 5.10 or later and the macOS SDK. Local builds use ad hoc signing. There is no Developer ID signature or Apple notarization.
+This is a **0.3.0-beta.2** source preview. The interface is in Simplified Chinese. Build on macOS 13 or later with Swift 5.10 or later and the macOS SDK. Local builds use ad hoc signing. There is no Developer ID signature or Apple notarization.
 
 1. Open a terminal at the project root. If upgrading, save your draft, select your usual keyboard and quit Shengmo from the menu bar.
 2. Build, check and install.
@@ -42,6 +42,8 @@ Finish any existing keyboard composition first. Moving focus may cancel the sess
 ## Choose an engine
 
 Open **识别引擎** (Recognition Engine). New installations default to Apple on-device recognition. Cloud providers are opt-in. Supply your own Alibaba Cloud Model Studio key for Qwen or Fun-ASR, or a separate Volcengine key for Doubao. Keys are stored in macOS Keychain. Usage charges may apply.
+
+After restarting Shengmo or waking the Mac, select your usual keyboard. Open **识别引擎** and click **授权使用已存密钥** to unlock a saved key. Approve the macOS prompt there. Return to your text field and press the shortcut again. The shortcut never opens Keychain or starts recording while the key is locked. Apple on-device recognition skips this step.
 
 Cloud dictation sends audio to the selected provider. Vocabulary sharing is **off by default**, including on upgrade from a version without that setting. The switch **向云端发送词典** controls vocabulary hints and the Fun-ASR vocabulary ID across cloud engines. It does not disable audio transmission. Local text replacements continue to work. Use Apple on-device mode to keep recognition on the Mac.
 
